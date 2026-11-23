@@ -4,6 +4,7 @@
 
 - **仓库地址**：`https://github.com/bokezzz/smart-home`
 - **架构约束**：严格单向五层架构 `展示层 → 策略层 → 控制层 → 设备层`（各层通过接口依赖 `数据层`），**严禁反向依赖与跨层调用**。
+- **AI 开发必读**：本项目全员使用 AI 辅助开发，**开始让 AI 写代码前，务必先让 AI 阅读 [AGENTS.md](AGENTS.md) 与 [docs/api-contract.md](docs/api-contract.md)**，确保接口字段一致且不越层。
 
 ---
 
