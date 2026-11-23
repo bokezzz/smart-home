@@ -14,7 +14,7 @@
 
 ```text
 smart-home/
-├── frontend/             # 【组长主负责】前端工程（Home3D 改造：pages / components / stores / api）
+├── frontend/             # 【组长主负责】前端工程（基于 NeonPlan 3D 改造 + 自研后端适配与控制台）
 ├── backend/              # 【组员1主负责】后端服务（FastAPI：api / core / models / services）
 ├── simulator/            # 【组员2主负责】设备与环境模拟器（设备层独立模拟进程）
 ├── sql/                  # 【组员1主负责】建表脚本与两套初始化数据（完整演示 + 空白环境）
@@ -41,7 +41,7 @@ smart-home/
 
 ### 组长（前端 3D 与项目统筹）—— `展示层`
 - **代码目录**：`frontend/`
-- **核心任务**：基于开源 [Home_View (Home3D)](https://github.com/lohith9/Home_View) 改造 2D/3D 平面图、家具库拖放与属性编辑、控制面板、状态看板与历史曲线、WebSocket 实时状态同步；负责项目进度与 Git 集成统筹。
+- **核心任务**：基于 MIT 开源项目 [NeonPlan 3D (`Mastershort/neonplan3d`)](https://github.com/Mastershort/neonplan3d) 改造 2D/3D 平面图与霓虹 3D 视图，通过自研 `SmartHomeAdapter` 替换原 HA 通信层对接自研 FastAPI 与 WebSocket；自研登录与三级角色权限 UI、F1 物品管理与导入导出、F2 配置驱动控制表单、F4 历史曲线看板、F5 一键场景与 E1/E3/E4 全屋智能管家交互界面；负责项目进度与 Git 集成统筹。
 - **主笔文档**：`docs/00-选题报告与分工.md`、`docs/06-用户手册.md`、演示视频录制与剪辑、答辩 PPT 统筹。
 
 ### 组员 1（后端架构与数据/控制）—— `控制层 + 数据层`
@@ -98,4 +98,4 @@ smart-home/
 
 ## 4. 开源致谢
 
-- 平面图与三维可视化基础框架基于开源项目 [Home_View (Home3D)](https://github.com/lohith9/Home_View) 进行二次开发与适配。
+- 2D 平面图编辑与 3D 空间渲染底座基于开源项目 [NeonPlan 3D (`Mastershort/neonplan3d`)](https://github.com/Mastershort/neonplan3d)（MIT License, Copyright (c) 2026 Mastershort）进行汉化、裁剪与二次开发；后端通信适配层、全部业务控制面板、后端五层服务、设备模拟器与智能策略均为本组自主研发。
