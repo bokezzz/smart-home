@@ -159,10 +159,36 @@
   }
   ```
 
-### 5.3 自然语言控制（若实现 E3）
+### 5.3 自然语言控制（E3）
 - `POST /api/nl-command`
   - 请求：`{ "text": "把客厅空调调到26度", "confirmed": false }`
-  - 响应：解析为四元组 `{ "room", "device", "capability", "value" }`；若涉及危险操作，先返回 `require_confirmation: true`，用户确认后携带 `confirmed: true` 再次提交执行。
+  - 响应：解析为四元组 `{ "room", "device", "capability", "value" }`，标注 `source: "llm" | "keyword_fallback"`；若涉及危险操作，先返回 `require_confirmation: true`，用户确认后携带 `confirmed: true` 再次提交执行。
+
+### 5.4 智能管家多轮对话与主动建议（E4）
+- `POST /api/assistant/chat`
+  - 请求：
+    ```json
+    {
+      "session_id": "sess-001",
+      "user_id": "user-admin",
+      "message": "有点热，把刚才那个调低两度",
+      "confirmed": false
+    }
+    ```
+  - 响应（含指代消解结果、执行状态与“为什么这么做”的解释）：
+    ```json
+    {
+      "reply": "已将客厅空调从 26℃ 调低至 24℃。",
+      "explanation": "结合您上一轮操作的客厅空调与您偏好的夏季 24~26℃ 区间，已下调 2℃。",
+      "parsed_action": { "room": "客厅", "device": "客厅空调", "capability": "target_temp", "value": 24 },
+      "require_confirmation": false,
+      "executed": true
+    }
+    ```
+- `GET /api/assistant/suggestions?user_id=user-admin`
+  - 返回基于历史操作挖掘出的主动建议列表（含推荐动作与解释理由）。
+- `GET / PUT /api/assistant/preferences?user_id=user-admin`
+  - 查询或更新用户长期偏好记忆（如常用温度区间、夜间灯光亮度偏好）。
 
 ---
 
