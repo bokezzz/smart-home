@@ -275,7 +275,7 @@ export class Floorplan3dPanel extends LitElement {
     const heat = prefs.get("heat");
     this._heat = heat === "temperature" || heat === "humidity" || heat === "co2" || heat === "values" ? heat : "none";
     const theme = prefs.get("theme");
-    this._theme = isStyleChoice(theme) ? theme : "neon";
+    this._theme = isStyleChoice(theme) ? theme : "cardboard";
     this._zoomStyle = prefs.get("zoom_style") ?? "";
     const late = Number(prefs.get("zoom_late"));
     this._zoomLate = Number.isFinite(late) && prefs.get("zoom_late") !== null ? Math.min(100, Math.max(0, late)) : 50;
@@ -288,7 +288,7 @@ export class Floorplan3dPanel extends LitElement {
     this._selFurniture = null;
     this._selDevice = null;
     const stack = prefs.get("floor_stack");
-    this._floorStack = stack === "stacked" || stack === "single" ? stack : "dim";
+    this._floorStack = stack === "stacked" || stack === "dim" ? stack : "single";
     this._roomNames = prefs.get("room_names") !== "0";
     this._controlsRight = prefs.get("controls") === "right";
     this._keepView = prefs.get("keep_view") === "1";
@@ -798,8 +798,13 @@ export class Floorplan3dPanel extends LitElement {
   /** A card template to open once the panel knows the user (from a link, see connectedCallback). */
   private pendingTemplate: string | null = null;
 
-  /** Once per page: are there shop offers the admin has not seen yet? (Only with a shop key.) */
+  /** Once per page: are there shop offers the admin has not seen yet? (Disabled in standalone smart-home mode.) */
   private checkOffers(): void {
+    this.offersChecked = true;
+    return;
+  }
+
+  private _unusedCheckOffers(): void {
     if (this.offersChecked || !this.hass?.user?.is_admin) return;
     this.offersChecked = true;
     getLicense(this.hass)
@@ -841,8 +846,7 @@ export class Floorplan3dPanel extends LitElement {
       <div class="fp3d-app ${(this._clean || this.phoneOn) && this._mode === "view" ? "fp3d-clean" : ""}" style=${this._accent ? `--fp3d-accent:${this._accent}` : ""}>
         ${this._micProbe && this.hass ? html`<fp3d-mic-probe .hass=${this.hass} .building=${b} @close=${() => ((this._micProbe = false), micProbeDone())}></fp3d-mic-probe>` : nothing}
         ${(this._clean || this.phoneOn) && this._mode === "view" ? nothing : html`<header class="fp3d-header">
-          <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
-          <h1>NeonPlan 3D</h1>
+          <h1>智能家居 3D</h1>
           ${this.data.plans.length > 1 || (this.isAdmin && this.data.plans.length > 0)
             ? html`<fp3d-plan-picker
                 .hass=${this.hass}
@@ -876,15 +880,6 @@ export class Floorplan3dPanel extends LitElement {
             ? html`<div class="fp3d-seg" role="tablist">
                 <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
-                <button role="tab" class="fp3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
-                  ✦ ${this.t("ext_tab")}${this._readyPacks
-                    ? html`<span class="fp3d-badge" title=${this.t("ext_badge_ready_hint")}>⬇ ${this.t("ext_badge_ready", { n: this._readyPacks })}</span>`
-                    : this._newOffers
-                      ? html`<span class="fp3d-badge" title=${this.t("offers_dot")}>${this.t("ext_badge_new", { n: this._newOffers })}</span>`
-                      : this._printDot
-                        ? html`<span class="fp3d-badge" title=${this.t("print_dot_hint")}>${this.t("print_dot")}</span>`
-                        : nothing}
-                </button>
               </div>`
             : nothing}
           <span class="fp3d-grow"></span>
@@ -964,7 +959,7 @@ export class Floorplan3dPanel extends LitElement {
                 <label class="fp3d-accent-pick" title=${this.t("accent_hint")}>
                   <input
                     type="color"
-                    .value=${this._accent ?? "#37e0ff"}
+                    .value=${this._accent ?? "#c87643"}
                     aria-label=${this.t("accent")}
                     @input=${(e: Event) => {
                       this._accent = (e.target as HTMLInputElement).value;
@@ -1118,6 +1113,11 @@ export class Floorplan3dPanel extends LitElement {
    * it is waiting under Extensions; not connected, a free customer account brings it (and connects the app).
    */
   private renderGift() {
+    // 独立智能家居系统模式：关闭原开源项目商店礼包推广弹窗
+    return nothing;
+  }
+
+  private _unusedRenderGift() {
     // a new id for the winter gift: who dismissed the Halloween one sees this one once
     const id = "fun_gifts_winter_2026";
     // only once the installed packs are known, so it never flashes up for whoever has both
@@ -1686,10 +1686,13 @@ export class Floorplan3dPanel extends LitElement {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 6px 14px 6px 4px;
-        min-height: 52px;
+        padding: 8px 16px;
+        min-height: 54px;
         border-bottom: 1px solid var(--fp3d-line);
         background: var(--fp3d-chrome-solid);
+        -webkit-backdrop-filter: var(--fp3d-glass-blur);
+        backdrop-filter: var(--fp3d-glass-blur);
+        box-shadow: var(--fp3d-glass-specular);
         flex-wrap: wrap;
         /* the header's menus (the floor plan picker) open over the editor's tool bar and the 3D view below */
         position: relative;
@@ -1700,11 +1703,12 @@ export class Floorplan3dPanel extends LitElement {
       }
       h1 {
         font-family: var(--fp3d-title-font);
-        font-weight: 700;
-        font-size: 19px;
-        letter-spacing: -0.01em;
-        margin: 0 4px 0 8px;
+        font-weight: 600;
+        font-size: 17px;
+        letter-spacing: -0.025em;
+        margin: 0 4px 0 2px;
         white-space: nowrap;
+        color: var(--fp3d-text);
       }
       .fp3d-notices {
         display: grid;

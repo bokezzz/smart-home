@@ -7,7 +7,7 @@
 ## 1. 模块目录锁（严禁越界修改）
 
 为避免多人并行开发产生 Git 冲突，按角色锁定主修改目录：
-- **前端 3D 组长**：仅修改 `frontend/` 及本人负责的文档。
+- **前端 3D 组长**：仅修改 `frontend/` 及本人负责的文档；所有前端新增页面与控件必须严格遵守 `docs/ui-style-guide.md`（简约克制浅色液态玻璃 UI，禁止米色底色或黑底霓虹）。
 - **后端组员 1**：仅修改 `backend/`（`backend/core/strategy/` 除外）、`sql/`、`docker-compose.yml`、`start.sh`。
 - **设备与策略组员 2**：仅修改 `simulator/`、`backend/core/strategy/`、`tests/` 及本人负责的文档。
 - **跨目录约定**：禁止在未通知团队的情况下修改他人目录或擅自更改 `docs/api-contract.md` 中的字段名与路径。

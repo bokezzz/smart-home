@@ -8,7 +8,7 @@
       /* Like HA: the panel's parent has no explicit height, the panel sizes itself. */
       body {
         margin: 0;
-        background: #070b14;
+        background: #f5f5f7;
       }
     </style>
   </head>
@@ -23,14 +23,14 @@
 
       const params = new URLSearchParams(location.search);
 
-      // 全局轻量提示条（用于展示命令成功/失败/超时与平面图保存反馈）
+      // 全局轻量提示条（简约液态玻璃胶囊）
       function showToast(message, type = "info") {
         const el = document.createElement("div");
-        const colors = { success: "#00e5a0", error: "#ff5c77", info: "#00e5ff" };
-        el.textContent = message;
-        el.style.cssText = `position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;padding:8px 16px;border-radius:999px;background:rgba(7,11,20,.92);border:1px solid ${colors[type] || colors.info};color:#e6f6ff;font:13px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.4);pointer-events:none;transition:opacity .3s`;
+        const dots = { success: "#16a34a", error: "#d93025", info: "#1d1d1f" };
+        el.innerHTML = `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${dots[type] || dots.info};margin-right:8px;vertical-align:middle"></span>${message}`;
+        el.style.cssText = `position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border:1px solid rgba(255,255,255,.8);color:#1d1d1f;font:500 13px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 8px 24px rgba(0,0,0,.08);pointer-events:none;transition:opacity .25s`;
         document.body.appendChild(el);
-        setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 2200);
+        setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 250); }, 2200);
       }
 
       // 初始化自研后端适配层：传入 ?api=http://localhost:8000 自动切换为真实 FastAPI 后端模式
@@ -52,12 +52,13 @@
       try {
         localStorage.setItem("neonplan3d.flows", params.has("flows") ? "1" : "0");
       } catch {}
-      // the demo always opens in Neon, whatever style a visitor picked last time (?style=<id> opens another one)
-      const DEMO_STYLES = ["neon", "blueprint", "day", "focus", "synth", "cozy", "evening", "winter", "model", "pastel", "warm"];
+      // 默认开启原创“温馨纸板风 (cardboard)”主题，也可通过 ?style=<id> 切换其他风格
+      const DEMO_STYLES = ["cardboard", "neon", "blueprint", "day", "focus", "synth", "cozy", "evening", "winter", "model", "pastel", "warm"];
       try {
         const wanted = params.get("style");
-        localStorage.setItem("neonplan3d.theme", DEMO_STYLES.includes(wanted) ? wanted : "neon");
+        localStorage.setItem("neonplan3d.theme", DEMO_STYLES.includes(wanted) ? wanted : "cardboard");
         localStorage.removeItem("neonplan3d.zoom_style");
+        localStorage.setItem("neonplan3d.floor_stack", "single");
       } catch {}
       // the shop connection of the demo: connected when ?shop is given, with one pack to install and one update;
       // ?supporter alone: a connected Supporter-Pass holder with nothing waiting (the NeonPlan Print dot shows on the tab)
@@ -66,7 +67,7 @@
         instance: "3f9c2a7b1e4d8c05",
         active: params.has("shop") || supporterOnly,
         key_hint: params.has("shop") || supporterOnly ? "…7K2M" : null,
-        licensee: params.has("shop") || supporterOnly ? "Demo Kunde" : null,
+        licensee: params.has("shop") || supporterOnly ? "家庭户主" : null,
         checked_at: params.has("shop") || supporterOnly ? Date.now() / 1000 - 3600 : null,
         error: null,
         shop_url: "https://mastershort.de/neonplan3d/",
@@ -189,9 +190,9 @@
           if (!path.startsWith("calendars/calendar.abfallkalender")) throw new Error("not in the demo");
           const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
           return [
-            { summary: "Restmüll", start: { date: day(0) }, end: { date: day(1) } },
-            { summary: "Papiertonne", start: { date: day(1) }, end: { date: day(2) } },
-            { summary: "Biotonne", start: { date: day(3) }, end: { date: day(4) } },
+            { summary: "其他垃圾清运", start: { date: day(0) }, end: { date: day(1) } },
+            { summary: "可回收物清运", start: { date: day(1) }, end: { date: day(2) } },
+            { summary: "厨余垃圾清运", start: { date: day(3) }, end: { date: day(4) } },
           ];
         },
         async callService(domain, service, data) {
@@ -409,7 +410,7 @@
               return license;
             case "neonplan3d/license/activate":
               if (!/^NP(-[A-Z0-9]{4}){4}$/i.test(msg.key)) throw { code: "invalid_key", message: "unknown" };
-              license = { ...license, active: true, key_hint: "…" + msg.key.slice(-4), licensee: "Demo Kunde", checked_at: Date.now() / 1000 };
+              license = { ...license, active: true, key_hint: "…" + msg.key.slice(-4), licensee: "家庭户主", checked_at: Date.now() / 1000 };
               return license;
             case "neonplan3d/license/remove":
               license = { ...license, active: false, key_hint: null, licensee: null, checked_at: null };
@@ -419,7 +420,7 @@
               return license;
             case "neonplan3d/packs/install":
               license.packs = license.packs.map((p) => (p.id === msg.pack_id ? { ...p, installed: p.release } : p));
-              return { id: msg.pack_id, name: msg.pack_id, publisher: "Mastershort", licensee: "Demo Kunde", release: 1, items: 0 };
+              return { id: msg.pack_id, name: msg.pack_id, publisher: "Mastershort", licensee: "家庭户主", release: 1, items: 0 };
             case "recorder/statistics_during_period": {
               // the meters' hourly change since midnight (gas and water on the house card)
               if ((msg.types ?? []).includes("change")) {
@@ -475,7 +476,7 @@
         hass.states["weather.zuhause"].state = "rainy";
       }
       let current = hass;
-      await import("../custom_components/neonplan3d/frontend/neonplan3d.js");
+      await import("../custom_components/neonplan3d/frontend/neonplan3d.js?v=glass5");
       if (params.has("site")) {
         // ?site: the public online demo says what it is and where to get NeonPlan 3D
         const de = hass.language === "de";

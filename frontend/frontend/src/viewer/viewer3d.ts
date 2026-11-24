@@ -710,7 +710,7 @@ export class FloorplanViewer {
   private liveLast = 0;
   private fanLast = 0;
   private fanTimer: ReturnType<typeof setTimeout> | undefined;
-  private floorStack: FloorStack = "dim";
+  private floorStack: FloorStack = "single";
   /** Floors by id, and per-frame bookkeeping so labels are only placed when something moved. */
   private floorMap = new Map<string, FloorView>();
   private labelsDirty = true;
@@ -3719,6 +3719,10 @@ export class FloorplanViewer {
         fv.materials.earth.needsUpdate = true;
       }
       if (immediate) {
+        fv.y = ty;
+        fv.o = to;
+      } else if (this.floorStack === "single") {
+        // 单层模式切换时直接切换显隐，避免中间半透明状态触发材质重编译卡顿与穿透重影，仅保留平滑相机飞跃
         fv.y = ty;
         fv.o = to;
       }

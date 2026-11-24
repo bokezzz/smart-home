@@ -854,7 +854,7 @@ export class Fp3dView3d extends LitElement {
     this.clean = false;
     this.cleanButton = false;
     this.roomLabels = true;
-    this.floorStack = "dim";
+    this.floorStack = "single";
     this._low = false;
     this.panelOpen = false;
     this.controlsRight = false;
@@ -6833,12 +6833,14 @@ export class Fp3dView3d extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 2px;
-        padding: 6px;
-        border-radius: 14px;
-        background: rgba(10, 18, 34, 0.72);
-        border: 1px solid rgba(110, 220, 255, 0.28);
-        backdrop-filter: blur(8px);
-        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+        padding: 8px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.58);
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        -webkit-backdrop-filter: saturate(180%) blur(22px);
+        backdrop-filter: saturate(180%) blur(22px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 8px 28px rgba(0, 0, 0, 0.08);
+        color: var(--fp3d-text);
       }
       .fp3d-hh-folded {
         width: auto;
@@ -7041,39 +7043,43 @@ export class Fp3dView3d extends LitElement {
         pointer-events: auto;
         font: 600 12.5px var(--fp3d-title-font);
         color: var(--fp3d-text);
-        background: var(--fp3d-chrome);
-        border: 1px solid var(--fp3d-line);
-        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.58);
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        border-radius: 12px;
         padding: 5px 10px;
         cursor: pointer;
         white-space: nowrap;
-        backdrop-filter: blur(6px);
-        box-shadow: var(--fp3d-shadow);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        backdrop-filter: saturate(180%) blur(20px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 6px 20px rgba(0, 0, 0, 0.07);
       }
       /* the house's size of the room names (idea: Banhammer1919) */
       .fp3d-pin[data-room] {
         font-size: calc(12.5px * var(--fp3d-room-scale, 1));
         padding: calc(5px * var(--fp3d-room-scale, 1)) calc(10px * var(--fp3d-room-scale, 1));
-        border-radius: calc(10px * var(--fp3d-room-scale, 1));
+        border-radius: calc(12px * var(--fp3d-room-scale, 1));
       }
       .fp3d-pin-floor {
         display: grid;
         justify-items: start;
-        gap: 1px;
-        padding: 8px 14px;
-        border-radius: 12px;
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
-        border-color: transparent;
-        box-shadow: 0 0 22px rgba(55, 224, 255, 0.28);
+        gap: 2px;
+        padding: 10px 15px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.6);
+        color: var(--fp3d-text);
+        border: 1px solid rgba(255, 255, 255, 0.75);
+        -webkit-backdrop-filter: saturate(180%) blur(22px);
+        backdrop-filter: saturate(180%) blur(22px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 26px rgba(0, 0, 0, 0.08);
       }
       .fp3d-pin-floor b {
-        font: 700 15px var(--fp3d-title-font);
-        letter-spacing: -0.01em;
+        font: 600 14.5px var(--fp3d-title-font);
+        letter-spacing: -0.02em;
+        color: #1d1d1f;
       }
       .fp3d-pin-floor span {
         font: 500 12px var(--fp3d-font);
-        opacity: 0.78;
+        color: #5e5e63;
       }
       .fp3d-dev {
         position: absolute;
@@ -7083,16 +7089,18 @@ export class Fp3dView3d extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 4px;
+        padding: 4px 8px;
         border-radius: 999px;
-        border: 1px solid var(--fp3d-line);
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-muted);
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        background: rgba(255, 255, 255, 0.62);
+        color: var(--fp3d-text);
         /* the symbol size (small 0.8, normal 1, large 1.25) scales the pin from inside, not its position */
         font: 600 calc(12px * var(--fp3d-pin-k, 1)) var(--fp3d-font);
         cursor: pointer;
         white-space: nowrap;
-        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: saturate(180%) blur(18px);
+        backdrop-filter: saturate(180%) blur(18px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 4px 14px rgba(0, 0, 0, 0.07);
         touch-action: manipulation;
         -webkit-user-select: none;
         user-select: none;
@@ -7249,24 +7257,27 @@ export class Fp3dView3d extends LitElement {
         display: grid;
         padding: 0;
         width: 150px;
-        border: 1px solid var(--fp3d-line);
-        border-radius: 14px;
-        background: color-mix(in srgb, var(--fp3d-chrome) 70%, transparent);
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.56);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        backdrop-filter: saturate(180%) blur(20px);
         color: var(--fp3d-text);
         cursor: pointer;
         overflow: hidden;
         font: inherit;
-        box-shadow: var(--fp3d-shadow);
-        opacity: 0.72;
-        transition: opacity 0.15s, border-color 0.15s;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 6px 20px rgba(0, 0, 0, 0.07);
+        opacity: 0.82;
+        transition: opacity 0.18s ease, border-color 0.18s ease, transform 0.14s ease;
       }
       .fp3d-thumb:hover,
       .fp3d-thumb[aria-pressed="true"] {
         opacity: 1;
       }
       .fp3d-thumb[aria-pressed="true"] {
-        border-color: var(--fp3d-accent);
-        box-shadow: var(--fp3d-shadow), 0 0 0 1px var(--fp3d-accent), 0 0 18px rgba(55, 224, 255, 0.25);
+        background: rgba(255, 255, 255, 0.82);
+        border-color: rgba(29, 29, 31, 0.28);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 8px 24px rgba(0, 0, 0, 0.1);
       }
       .fp3d-thumb img {
         display: block;
@@ -7277,9 +7288,15 @@ export class Fp3dView3d extends LitElement {
         position: absolute;
         left: 8px;
         bottom: 6px;
-        font-size: 12px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.72);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
+        color: #1d1d1f;
+        font-size: 11.5px;
         font-weight: 600;
-        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+        text-shadow: none;
       }
       .fp3d-thumbs-fold {
         align-self: flex-start;

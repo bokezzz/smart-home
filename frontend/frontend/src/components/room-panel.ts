@@ -617,10 +617,12 @@ export class Fp3dRoomPanel extends LitElement {
         flex-direction: column;
         max-height: 100%;
         min-height: 0;
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-line);
-        border-radius: 18px;
-        box-shadow: var(--fp3d-shadow);
+        background: rgba(255, 255, 255, 0.64);
+        -webkit-backdrop-filter: saturate(180%) blur(24px);
+        backdrop-filter: saturate(180%) blur(24px);
+        border: 1px solid rgba(255, 255, 255, 0.78);
+        border-radius: 22px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 12px 36px rgba(0, 0, 0, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
         overflow: hidden;
       }
       /* time travel: the controls show the past and take no touches (the list still scrolls) */

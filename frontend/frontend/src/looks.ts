@@ -55,6 +55,20 @@ export interface StyleDef {
 const NATURAL = { natural: true, signal: true, shadows: true, floors: 1, cutDark: true, sun: 0.45, ao: 0.45 } as const;
 
 export const STYLES: StyleDef[] = [
+  {
+    id: "cardboard",
+    base: "day",
+    group: "designed",
+    name: "温柔纸板建筑",
+    palette: { line: "#7c6148", dark: "#c7aa88", light: "#f3eadc", hue: 0.24, lift: 0.28, contrast: 2.15 },
+    signal: true,
+    sun: 0.36,
+    ao: 0.38,
+    shadows: true,
+    cutDark: true,
+    bg: ["#eef0f4", "#dce0e8"],
+    aliases: ["cardboard", "kraft", "纸板", "温柔纸板", "建筑纸模"],
+  },
   { id: "neon", base: "neon", group: "neon", aliases: ["neon", "standard"] },
   { id: "blueprint", base: "blueprint", group: "neon", aliases: ["blueprint", "bauplan", "blaupause"] },
   { id: "day", base: "day", group: "neon", aliases: ["tag", "day", "hell", "light"] },

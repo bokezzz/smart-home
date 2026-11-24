@@ -1,30 +1,34 @@
 import { css } from "lit";
 
-/** Neon design tokens shared by panel, card and editor. */
+/** Restrained Liquid Glass UI tokens (over warm cardboard 3D stage). */
 export const tokens = css`
   :host {
-    --fp3d-bg: #070b14;
-    --fp3d-bg2: #0d1424;
-    --fp3d-chrome: rgba(14, 21, 38, 0.86);
-    --fp3d-chrome-solid: #0f1729;
-    --fp3d-line: rgba(120, 170, 255, 0.16);
-    --fp3d-text: #e6eefc;
-    --fp3d-muted: #8a9bb8;
-    --fp3d-accent: #37e0ff;
-    --fp3d-accent-text: #041018;
-    --fp3d-soft: #5b7cff;
-    --fp3d-warm: #ffb547;
-    --fp3d-danger: #ff6b8b;
-    --fp3d-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
-    --fp3d-font: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --fp3d-title-font: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
-    color-scheme: dark;
+    --fp3d-bg: #f5f5f7;
+    --fp3d-bg2: #ebebf0;
+    --fp3d-chrome: rgba(255, 255, 255, 0.54);
+    --fp3d-chrome-solid: rgba(255, 255, 255, 0.72);
+    --fp3d-glass-blur: saturate(180%) blur(22px);
+    --fp3d-glass-border: rgba(255, 255, 255, 0.72);
+    --fp3d-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04);
+    --fp3d-line: rgba(0, 0, 0, 0.08);
+    --fp3d-text: #1d1d1f;
+    --fp3d-muted: #6e6e73;
+    --fp3d-accent: #1d1d1f;
+    --fp3d-accent-text: #ffffff;
+    --fp3d-soft: #86868b;
+    --fp3d-warm: #d97706;
+    --fp3d-danger: #d93025;
+    --fp3d-shadow: 0 8px 28px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04);
+    --fp3d-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    --fp3d-title-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    color-scheme: light;
     font-family: var(--fp3d-font);
+    font-variant-numeric: tabular-nums;
     color: var(--fp3d-text);
   }
 `;
 
-/** Segmented buttons, chips and form controls. */
+/** Segmented buttons, chips and form controls — Liquid Glass surfaces. */
 export const controls = css`
   .fp3d-seg {
     display: inline-flex;
@@ -32,51 +36,88 @@ export const controls = css`
     gap: 2px;
     border-radius: 999px;
     background: var(--fp3d-chrome);
-    box-shadow: var(--fp3d-shadow);
+    -webkit-backdrop-filter: var(--fp3d-glass-blur);
+    backdrop-filter: var(--fp3d-glass-blur);
+    border: 1px solid var(--fp3d-glass-border);
+    box-shadow: var(--fp3d-glass-specular), var(--fp3d-shadow);
   }
   .fp3d-seg button,
   .fp3d-chip {
     font: inherit;
+    font-size: 13px;
     font-weight: 500;
+    letter-spacing: -0.01em;
     border: none;
     background: none;
     color: var(--fp3d-muted);
-    padding: 7px 13px;
+    padding: 6px 13px;
     border-radius: 999px;
     cursor: pointer;
     white-space: nowrap;
-    min-height: 34px;
+    min-height: 32px;
+    transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .fp3d-seg button:hover:not(:disabled):not([aria-pressed="true"]),
+  .fp3d-chip:hover:not(:disabled):not([aria-pressed="true"]) {
+    color: var(--fp3d-text);
+    background: rgba(255, 255, 255, 0.45);
+  }
+  .fp3d-seg button:active:not(:disabled),
+  .fp3d-chip:active:not(:disabled),
+  .fp3d-btn:active:not(:disabled) {
+    transform: scale(0.97);
   }
   .fp3d-seg button[aria-pressed="true"],
   .fp3d-chip[aria-pressed="true"] {
-    background: var(--fp3d-accent);
-    color: var(--fp3d-accent-text);
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--fp3d-text);
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
   }
   .fp3d-seg button:disabled {
-    opacity: 0.4;
+    opacity: 0.38;
     cursor: default;
   }
   .fp3d-chip {
     background: var(--fp3d-chrome);
+    -webkit-backdrop-filter: var(--fp3d-glass-blur);
+    backdrop-filter: var(--fp3d-glass-blur);
     color: var(--fp3d-text);
-    box-shadow: var(--fp3d-shadow);
+    border: 1px solid var(--fp3d-glass-border);
+    box-shadow: var(--fp3d-glass-specular), var(--fp3d-shadow);
   }
   button:focus-visible,
   input:focus-visible,
   select:focus-visible {
-    outline: 2px solid var(--fp3d-accent);
+    outline: 2px solid rgba(29, 29, 31, 0.45);
     outline-offset: 2px;
   }
   .fp3d-btn {
     font: inherit;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     border: 1px solid var(--fp3d-line);
-    background: rgba(55, 224, 255, 0.06);
+    background: rgba(255, 255, 255, 0.65);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
     color: var(--fp3d-text);
     border-radius: 10px;
-    padding: 7px 12px;
+    padding: 6px 12px;
     cursor: pointer;
-    min-height: 34px;
+    min-height: 32px;
+    transition: background-color 160ms ease, border-color 160ms ease, transform 140ms ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fp3d-seg button,
+    .fp3d-chip,
+    .fp3d-btn {
+      transition: none;
+    }
+    .fp3d-seg button:active,
+    .fp3d-chip:active,
+    .fp3d-btn:active {
+      transform: none;
+    }
   }
   .fp3d-btn:hover {
     border-color: var(--fp3d-accent);

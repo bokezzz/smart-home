@@ -1358,8 +1358,13 @@ export class Fp3dEditor extends LitElement {
     }
   }
 
-  /** Once per page: an admin with the usage reports off (and the invitation never closed) is invited. */
+  /** 独立智能家居模式：关闭原项目遥测诊断邀请弹窗 */
   private checkDiagInvite(): void {
+    this.diagInviteChecked = true;
+    return;
+  }
+
+  private _unusedCheckDiagInvite(): void {
     if (this.diagInviteChecked || !this.hass || !this.isAdmin || !released("diagnostics")) return;
     this.diagInviteChecked = true;
     try {
@@ -6043,12 +6048,7 @@ export class Fp3dEditor extends LitElement {
         topics: [topic("plans", this.t("plans_title")), topic("house", this.t("settings_house")), topic("terrain", this.t("terrain")), topic("surroundings", this.t("surround")), topic("backdrop", this.t("backdrop"))],
       },
       { label: this.t("settings_group_look"), topics: [topic("styles", this.t("styles_title")), topic("weather", this.t("settings_weather")), topic("favorites", this.t("favorites"))] },
-      { label: this.t("settings_group_screens"), topics: [topic("cards", this.t("card_templates")), topic("director", this.t("card_director"))] },
-      {
-        label: this.t("settings_group_extensions"),
-        topics: [topic("modules", this.t("settings_modules")), topic("fun", this.t("fun_title")), topic("voice", this.t("voice"), false), ...(released("locate") ? [topic("locate", this.t("locate"))] : [])],
-      },
-      { label: this.t("settings_group_system"), topics: [topic("backup", this.t("backup")), ...(released("diagnostics") ? [topic("diagnostics", this.t("diag_menu"))] : [])] },
+      { label: this.t("settings_group_system"), topics: [topic("backup", this.t("backup"))] },
     ];
     return groups.map((g) => ({ label: g.label, topics: g.topics.filter((t) => admin || !t.needsAdmin) })).filter((g) => g.topics.length);
   }
