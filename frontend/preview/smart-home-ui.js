@@ -707,7 +707,7 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
   let activeScene = null;
   let adaptiveOn = true;
   let currentRole = "admin"; // admin | member | guest
-  let lastTargetDevice = "climate.wohnzimmer";
+  let lastTargetDevice = "climate.living_ac";
   let lastTargetTemp = 26;
   let assistantOpen = false;
   let inventoryOpen = false;
@@ -868,34 +868,36 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
     }
 
     // 本地 Mock 模式：严格演示 F5 动态舒适温度计算 + 1℃ 滞回缓冲 + 调节依据
-    const indoorTemp = Number(hass.states["sensor.wohnzimmer_temperatur"]?.state) || 29.5;
-    const humidity = Number(hass.states["sensor.wohnzimmer_luftfeuchtigkeit"]?.state) || 72;
+    const indoorTemp = Number(hass.states["sensor.living_temp"]?.state) || 29.5;
+    const humidity = Number(hass.states["sensor.living_humidity"]?.state) || 73;
     if (sceneId === "home") {
       const targetTemp = Math.max(24, Math.min(28, Math.round(26 - (humidity > 70 ? 1 : 0))));
       lastTargetTemp = targetTemp;
-      await hass.callService("light", "turn_on", { entity_id: ["light.wohnzimmer_decke", "light.stehlampe"], brightness_pct: 80 });
-      await hass.callService("cover", "open_cover", { entity_id: "cover.wohnzimmer_rollladen" });
-      await hass.callService("climate", "set_temperature", { entity_id: "climate.wohnzimmer", temperature: targetTemp });
+      await hass.callService("light", "turn_on", { entity_id: ["light.living_main", "light.living_floor"], brightness_pct: 80 });
+      await hass.callService("cover", "open_cover", { entity_id: "cover.living_curtain" });
+      await hass.callService("climate", "set_temperature", { entity_id: "climate.living_ac", temperature: targetTemp });
       showReasoning(
         "回家模式 · 动态温控已执行",
-        `当前室内 ${indoorTemp}℃、湿度 ${humidity}%，按夏季舒适区间（24～28℃）与高湿补偿自动设定客厅空调为 ${targetTemp}℃（启停滞回缓冲 1℃），同步开启客厅照明并拉开窗帘。`
+        `当前客厅室温 ${indoorTemp}℃、湿度 ${humidity}%，按夏季舒适区间（24～28℃）与高湿补偿自动设定客厅中央空调为 ${targetTemp}℃（启停滞回缓冲 1℃），同步开启客厅照明并拉开窗帘。`
       );
     } else if (sceneId === "away") {
       const lights = Object.keys(hass.states).filter((id) => id.startsWith("light."));
+      const acs = Object.keys(hass.states).filter((id) => id.startsWith("climate."));
+      const covers = Object.keys(hass.states).filter((id) => id.startsWith("cover."));
       await hass.callService("light", "turn_off", { entity_id: lights });
-      await hass.callService("cover", "close_cover", { entity_id: ["cover.wohnzimmer_rollladen", "cover.kueche_rollladen"] });
-      await hass.callService("climate", "set_hvac_mode", { entity_id: ["climate.wohnzimmer", "climate.schlafzimmer"], hvac_mode: "off" });
-      showReasoning("离家模式 · 节能安防已执行", "已关闭全屋照明与空调机组，拉合电动窗帘，并保持环境传感器低功耗监测。");
+      await hass.callService("cover", "close_cover", { entity_id: covers });
+      await hass.callService("climate", "set_hvac_mode", { entity_id: acs, hvac_mode: "off" });
+      showReasoning("离家模式 · 节能安防已执行", "已关闭全屋照明与 4 台空调机组，拉合电动窗帘，保持门磁与环境传感器低功耗监测。");
     } else if (sceneId === "sleep") {
       const sleepTemp = 27;
       const lights = Object.keys(hass.states).filter((id) => id.startsWith("light."));
       await hass.callService("light", "turn_off", { entity_id: lights });
-      await hass.callService("light", "turn_on", { entity_id: "light.nachttisch", brightness_pct: 15 });
-      await hass.callService("cover", "close_cover", { entity_id: "cover.wohnzimmer_rollladen" });
-      await hass.callService("climate", "set_temperature", { entity_id: "climate.schlafzimmer", temperature: sleepTemp });
+      await hass.callService("light", "turn_on", { entity_id: "light.master_bedside", brightness_pct: 15 });
+      await hass.callService("cover", "close_cover", { entity_id: ["cover.living_curtain", "cover.master_curtain"] });
+      await hass.callService("climate", "set_temperature", { entity_id: ["climate.master_ac", "climate.elder_ac"], temperature: sleepTemp });
       showReasoning(
         "睡眠模式 · 夜间舒适策略已执行",
-        `已关闭公共区域灯光，保留床头柔光 15%，按夜间低风噪舒适策略设定主卧空调 ${sleepTemp}℃（滞回区间 ±1℃ 避免半夜频繁启停）。`
+        `已关闭公共区域灯光，保留主卧床头柔光 15%，拉合全屋窗帘，按夜间低风噪策略设定主卧与老人房空调 ${sleepTemp}℃（滞回 ±1℃ 避免半夜频繁启停）。`
       );
     }
   }
@@ -1014,16 +1016,16 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
     const tempMatch = q.match(/(\d{2})\s*度/);
     if (tempMatch) {
       const t = Math.max(16, Math.min(30, Number(tempMatch[1])));
-      lastTargetDevice = "climate.wohnzimmer";
+      lastTargetDevice = "climate.living_ac";
       lastTargetTemp = t;
       await hass.callService("climate", "set_temperature", { entity_id: lastTargetDevice, temperature: t });
-      appendMsg("bot", `已将客厅空调设定为 ${t}℃。`, "解析四元组：{客厅, 空调, target_temp, " + t + "} · 来源：本地降级/规则引擎");
+      appendMsg("bot", `已将客厅中央空调设定为 ${t}℃。`, "解析四元组：{客厅, 客厅中央空调, target_temp, " + t + "} · 来源：本地降级/规则引擎");
       return;
     }
     // 开/关客厅灯
     if (/客厅.*灯/.test(q) || /开灯|关灯/.test(q)) {
       const isOff = /关/.test(q);
-      await hass.callService("light", isOff ? "turn_off" : "turn_on", { entity_id: "light.wohnzimmer_decke" });
+      await hass.callService("light", isOff ? "turn_off" : "turn_on", { entity_id: "light.living_main" });
       appendMsg("bot", isOff ? "已为您关闭客厅主吸顶灯。" : "已为您打开客厅主吸顶灯。", `解析四元组：{客厅, 客厅主吸顶灯, power, ${!isOff}}`);
       return;
     }

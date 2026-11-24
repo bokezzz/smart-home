@@ -17,7 +17,7 @@
  *      - WS /ws/state                    实时状态推送（带指数退避重连）
  */
 
-const STORAGE_FLOORPLAN_KEY = "smarthome.floorplan.mock.v1";
+const STORAGE_FLOORPLAN_KEY = "smarthome.floorplan.apt140.v3";
 
 function genRequestId() {
   return `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

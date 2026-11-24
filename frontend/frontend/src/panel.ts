@@ -272,7 +272,7 @@ export class Floorplan3dPanel extends LitElement {
     this._quality = quality === "low" || quality === "high" ? quality : "auto";
     this._stats = prefs.get("stats") === "1" || new URLSearchParams(location.search).has("fp3d_stats");
     const markers = prefs.get("markers");
-    this._markers = markers === "none" || markers === "all" || markers === "room" ? markers : "important";
+    this._markers = markers === "none" || markers === "all" || markers === "important" ? markers : "room";
     const pinSize = prefs.get("pinSize");
     this._pinSize = pinSize === "small" || pinSize === "large" ? pinSize : "normal";
     const heat = prefs.get("heat");

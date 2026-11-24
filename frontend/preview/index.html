@@ -16,7 +16,8 @@
     <neonplan3d-panel></neonplan3d-panel>
     <script type="module">
       // Mock of the Home Assistant frontend object with invented demo data.
-      import { DEMO_AREAS, DEMO_BUILDING, DEMO_FLOORS, DEMO_PACK, DEMO_ENTITIES, DEMO_STATES, DEMO_PICTURES, DEMO_PLANS } from "./demo-data.js";
+      import { DEMO_PACK, DEMO_PICTURES, DEMO_PLANS } from "./demo-data.js";
+      import { APT_AREAS, APT_BUILDING, APT_FLOORS, APT_ENTITIES, APT_STATES } from "./apartment-140.js";
       import { DEMO_SHOP_PACKS } from "./demo-packs.js";
       import { demoHistory } from "./demo-history.js";
       import { SmartHomeAdapter, translateServiceToCommands, applyDeviceStateToHass } from "./smart-home-adapter.js";
@@ -61,6 +62,7 @@
         localStorage.setItem("neonplan3d.editor_style", DEMO_STYLES.includes(wanted) ? wanted : "cardboard");
         localStorage.removeItem("neonplan3d.zoom_style");
         localStorage.setItem("neonplan3d.floor_stack", "single");
+        localStorage.setItem("neonplan3d.markers", "room");
       } catch {}
       // the shop connection of the demo: connected when ?shop is given, with one pack to install and one update;
       // ?supporter alone: a connected Supporter-Pass holder with nothing waiting (the NeonPlan Print dot shows on the tab)
@@ -91,7 +93,7 @@
         newsletter: params.has("shop") ? { url: "https://mastershort.de/neonplan3d/newsletter/" } : null,
         updates: params.has("shop") ? [{ id: "mastershort.kitchen", name: "Küche", release: 2, added: 10, at: Date.now() / 1000 - 600 }] : [],
       };
-      let building = params.has("empty") ? { version: 1, floors: [], settings: { wall_exterior: 0.24, wall_interior: 0.12, grid: 0.05 } } : DEMO_BUILDING;
+      let building = params.has("empty") ? { version: 1, floors: [], settings: { wall_exterior: 0.24, wall_interior: 0.12, grid: 0.05 } } : APT_BUILDING;
       // add-ons not out yet (Pool Pro) only on a local preview or with ?pool: the public demo shows neither the pool's
       // technical room (pump, sand filter, valves, heat pump) nor its pipes (#1063)
       // ?public shows a local preview exactly like the online demo (for pictures of the manual)
@@ -174,13 +176,12 @@
       const hass = {
         language: params.get("lang") || "zh",
         user: { is_admin: !params.has("user"), name: "管理员" },
-        areas: DEMO_AREAS,
-        floors: DEMO_FLOORS,
-        entities: DEMO_ENTITIES,
+        areas: APT_AREAS,
+        floors: APT_FLOORS,
+        entities: APT_ENTITIES,
         devices: {},
-        // an invented spot in Germany: the time travel computes the sun from it
-        config: { latitude: 52.52, longitude: 13.405 },
-        states: structuredClone(DEMO_STATES),
+        config: { latitude: 31.23, longitude: 121.47 },
+        states: structuredClone(APT_STATES),
         connection: {
           async subscribeMessage(cb, msg) {
             listeners.set(cb, msg);
@@ -478,7 +479,7 @@
         hass.states["weather.zuhause"].state = "rainy";
       }
       let current = hass;
-      await import("../custom_components/neonplan3d/frontend/neonplan3d.js?v=glass13");
+      await import("../custom_components/neonplan3d/frontend/neonplan3d.js?v=glass14");
       if (params.has("site")) {
         // ?site: the public online demo says what it is and where to get NeonPlan 3D
         const de = hass.language === "de";
