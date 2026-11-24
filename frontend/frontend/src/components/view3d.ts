@@ -4031,10 +4031,10 @@ export class Fp3dView3d extends LitElement {
   private showPin(m: DeviceMarker & { fromFurniture?: boolean; energyDevice?: boolean }): boolean {
     // a lamp without a light is drawn but switches nothing: no pin, whatever the mode (#982)
     if (m.id.startsWith("lamp:")) return false;
+    // "none" hides every marker, including in the editor's 3D pane
+    if (m.show === "never" || this.markerMode === "none") return false;
     // while furnishing every placed device has a pin to grab it by
     if (this.furnish && !m.fromFurniture) return true;
-    // the device's own setting wins over the marker mode (except "none", which hides every marker)
-    if (m.show === "never" || this.markerMode === "none") return false;
     // "only while active" (#337): the pin of a door contact or a plug shows while it is open or on, whatever the mode
     if (m.show === "active") return m.active;
     if (m.show === "always" || this.markerMode === "all") return true;

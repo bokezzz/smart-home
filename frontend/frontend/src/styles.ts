@@ -7,6 +7,7 @@ export const tokens = css`
     --fp3d-bg2: #ebebf0;
     --fp3d-chrome: rgba(255, 255, 255, 0.54);
     --fp3d-chrome-solid: rgba(255, 255, 255, 0.72);
+    --fp3d-panel: rgba(255, 255, 255, 0.72);
     --fp3d-glass-blur: saturate(180%) blur(22px);
     --fp3d-glass-border: rgba(255, 255, 255, 0.72);
     --fp3d-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04);
@@ -141,10 +142,10 @@ export const controls = css`
     font: inherit;
     font-size: 14px;
     color: var(--fp3d-text);
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--fp3d-line);
-    border-radius: 8px;
-    padding: 7px 9px;
+    background: rgba(255, 255, 255, 0.68);
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 10px;
+    padding: 7px 10px;
     min-width: 0;
   }
   .fp3d-field input[type="range"] {

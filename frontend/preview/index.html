@@ -20,6 +20,7 @@
       import { DEMO_SHOP_PACKS } from "./demo-packs.js";
       import { demoHistory } from "./demo-history.js";
       import { SmartHomeAdapter, translateServiceToCommands, applyDeviceStateToHass } from "./smart-home-adapter.js";
+      import { mountSmartHomeWorkbench } from "./smart-home-ui.js";
 
       const params = new URLSearchParams(location.search);
 
@@ -57,6 +58,7 @@
       try {
         const wanted = params.get("style");
         localStorage.setItem("neonplan3d.theme", DEMO_STYLES.includes(wanted) ? wanted : "cardboard");
+        localStorage.setItem("neonplan3d.editor_style", DEMO_STYLES.includes(wanted) ? wanted : "cardboard");
         localStorage.removeItem("neonplan3d.zoom_style");
         localStorage.setItem("neonplan3d.floor_stack", "single");
       } catch {}
@@ -476,7 +478,7 @@
         hass.states["weather.zuhause"].state = "rainy";
       }
       let current = hass;
-      await import("../custom_components/neonplan3d/frontend/neonplan3d.js?v=glass5");
+      await import("../custom_components/neonplan3d/frontend/neonplan3d.js?v=glass13");
       if (params.has("site")) {
         // ?site: the public online demo says what it is and where to get NeonPlan 3D
         const de = hass.language === "de";
@@ -660,6 +662,20 @@
         window.addEventListener("hass-more-info", (e) => console.log("more-info", e.detail.entityId));
         panel.narrow = window.innerWidth < 870;
         window.fp3dPanel = panel;
+
+        // 挂载智能家居全屋控家工作台（F1 设备清单、F4 历史曲线、F5 一键场景、E1 自适应、E3/E4 智能管家与三级权限）
+        mountSmartHomeWorkbench({
+          getHass: () => current,
+          adapter,
+          showToast,
+          onRoleChange: (role) => {
+            current = {
+              ...current,
+              user: { is_admin: role === "admin", name: role === "admin" ? "管理员" : role === "member" ? "普通成员" : "访客" },
+            };
+            panel.hass = current;
+          },
+        });
 
         // 真实后端模式下：启动时拉取设备状态快照并建立 WebSocket 实时同步
         if (adapter.useBackend) {

@@ -32,6 +32,7 @@ var op={view:"3D",editor:"Editor",all_floors:"Alle Etagen",no_building:"Noch kei
     --fp3d-bg2: #ebebf0;
     --fp3d-chrome: rgba(255, 255, 255, 0.54);
     --fp3d-chrome-solid: rgba(255, 255, 255, 0.72);
+    --fp3d-panel: rgba(255, 255, 255, 0.72);
     --fp3d-glass-blur: saturate(180%) blur(22px);
     --fp3d-glass-border: rgba(255, 255, 255, 0.72);
     --fp3d-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04);
@@ -163,10 +164,10 @@ var op={view:"3D",editor:"Editor",all_floors:"Alle Etagen",no_building:"Noch kei
     font: inherit;
     font-size: 14px;
     color: var(--fp3d-text);
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--fp3d-line);
-    border-radius: 8px;
-    padding: 7px 9px;
+    background: rgba(255, 255, 255, 0.68);
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 10px;
+    padding: 7px 10px;
     min-width: 0;
   }
   .fp3d-field input[type="range"] {
@@ -2108,9 +2109,9 @@ ${this.planLine?`plan: ${this.plan}
         font: inherit;
         font-size: 14px;
         color: var(--fp3d-text);
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid var(--fp3d-line);
-        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 10px;
         padding: 7px 9px;
         min-width: 0;
       }
@@ -2210,7 +2211,7 @@ ${this.planLine?`plan: ${this.plan}
         margin: 0;
         color: var(--fp3d-alert, #ff4d6d);
       }
-    `]};customElements.get("fp3d-plan-manager")||customElements.define("fp3d-plan-manager",ka);var Us=10,Hm=-5,Qu=new Set(["vertex","room","device","opening","furniture","furnset","rotate","resize","outdoor","roofmove","roofcorner","roofvertex","outvertex","outbox","pipept","poolport","pooldev","pooljoint","solarmove","solarturn","cablept","holopt","roomlabel","bgmove","bgscale","bgrotate"]),ep=100,tp=(a,e)=>{let t=((a+e)%360+360)%360;return t>180?t-360:t},$a={base:["kitchen","sink","stove","dishwasher","sideboard","dresser","tv_board","nightstand","washbasin","washer","dryer","worktop","desk"],hang:["kitchen_wall","tv_wall","shelf","lamp_wall","radiator","ac_unit","led_strip"],tall:["kitchen_tall","fridge","wardrobe","tall_cabinet","shelf","coat_rack"],living:["sofa","armchair","bed","bunk_bed","bench","corner_bench","plant"],light:["lamp_wall","lamp_floor","led_strip","lamp_table"],switches:["wall_switch","wall_socket","wifi_ap","water_heater"]},Lm=new Set(["kitchen_wall","tv_wall","lamp_wall","shelf","led_strip","ac_unit"]),Zs=new Set(["kitchen","kitchen_wall","kitchen_tall","sideboard","dresser","tv_board","worktop","wardrobe","tall_cabinet","shelf","desk"]),Wm={kitchen:.15,kitchen_wall:.2,kitchen_tall:.3,sideboard:.4,dresser:.4,tv_board:.6,worktop:.1,wardrobe:.4,tall_cabinet:.3,shelf:.25,desk:.6},Ai=10,x=a=>Math.round(a*1e3)/1e3,xa=.06;function ut(a,e){a&&Object.assign(a,e)}function Aa(a,e){if(a.length<3)return a.slice(1);let t=a[0],n=a[a.length-1],i=0,s=-1,o=Math.hypot(n.s-t.s,n.y-t.y)||1;for(let r=1;r<a.length-1;r++){let l=a[r],h=Math.abs((n.s-t.s)*(t.y-l.y)-(t.s-l.s)*(n.y-t.y))/o;h>i&&([i,s]=[h,r])}return i<=e||s<0?[]:[...Aa(a.slice(0,s+1),e),a[s],...Aa(a.slice(s),e)]}function Om(a){if(a.length<2)return a;let e=o=>Math.round(o*20)/20,t=[{s:a[0].s,y:a[0].y}];for(let o=1;o<a.length;o++){let r=t[t.length-1],l=a[o],d=Math.abs(l.s-r.s)>=Math.abs(l.y-r.y)?{s:e(l.s),y:r.y}:{s:r.s,y:e(l.y)},c=t.length>1?t[t.length-2]:null;c&&(c.y===r.y&&d.y===r.y||c.s===r.s&&d.s===r.s)&&t.pop(),!(Math.hypot(d.s-t[t.length-1].s,d.y-t[t.length-1].y)<.08&&o<a.length-1)&&t.push(d)}let n=a[a.length-1],i=t[t.length-1];t.pop();let s=t[t.length-1];return s&&Math.abs(n.s-s.s)>=.08&&Math.abs(n.y-s.y)>=.08&&t.push(s.y===i.y||t.length<2?{s:e(n.s),y:s.y}:{s:s.s,y:e(n.y)}),t.push({s:n.s,y:n.y}),t}function bn(a,e,t){let[n,,i]=lt(a,e,0,t);return[x(n),x(i)]}function Sa(a,e){let t=et(a,e),n=0;for(let i=1;i<t.length;i++)n+=Math.hypot(t[i][0]-t[i-1][0],t[i][1]-t[i-1][1],t[i][2]-t[i-1][2]);return n}var np={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]},Cm=new Set(["parking","stairwell","rug","grid_point","waste_bin","mailbox","wall_switch","wall_socket","wifi_ap","water_heater"]);function Ma(a){let e=de(a);return e?.family==="meter"&&(e.tags??[]).some(t=>/^(gas|water|wasser)$/i.test(t))}var Nm=a=>!0,Ra=null;typeof document<"u"&&document.addEventListener("pointerdown",a=>Ra=a.composedPath()[0]??null,!0);var Ri=a=>a.target===a.currentTarget&&(Ra===null||Ra===a.currentTarget),Fa=class extends me{static properties={_shiftX:{state:!0},_shiftAll:{state:!0},_bgEdit:{state:!0},_bgRuler:{state:!0},_bgRulerLen:{state:!0},_bgLevel:{state:!0},_bgMap:{state:!0},_mapStartOff:{state:!0},_bgOpen:{state:!0},_shiftZ:{state:!0},hass:{attribute:!1},building:{attribute:!1},planId:{attribute:!1},plans:{attribute:!1},trash:{attribute:!1},locatePlan:{attribute:!1},narrow:{type:Boolean},packs:{attribute:!1},_preview:{state:!0},_doc:{state:!0},_doc3d:{state:!0},_split:{state:!0},_splitRatio:{state:!0},_backupBusy:{state:!0},_supporter:{state:!0},_wall3d:{state:!0},_fx3d:{state:!0},_names3d:{state:!0},_style3d:{state:!0},_styleSel:{state:!0},_surrBusy:{state:!0},_surrError:{state:!0},_surrRadius:{state:!0},_sidePinned:{state:!0},_sideMin:{state:!0},_sideOpen:{state:!0},_floorId:{state:!0},_roomId:{state:!0},_vertex:{state:!0},_openingId:{state:!0},_furnitureId:{state:!0},_multi:{state:!0},_single:{state:!0},_multiMode:{state:!0},_deviceId:{state:!0},_deviceQuery:{state:!0},_devSource:{state:!0},_roofId:{state:!0},_solarId:{state:!0},_solarPick:{state:!0},_roofWinId:{state:!0},_energyNote:{state:!0},_placeHub:{state:!0},_cableId:{state:!0},_expanded:{state:!0},_notice:{state:!0},_history:{state:!0},_diag:{state:!0},_diagView:{state:!0},_diagBusy:{state:!0},_diagNote:{state:!0},_spots:{state:!0},_outdoorId:{state:!0},_wallId:{state:!0},_edgeHi:{state:!0},_wallView:{state:!0},_wallSel:{state:!0},_wallMulti:{state:!0},_wallSingle:{state:!0},_wallGap:{state:!0},_wallCat:{state:!0},_wallQuery:{state:!0},_wallFrame:{state:!0},_wallPicTick:{state:!0},_wallPick:{state:!0},_runMode:{state:!0},_techMode:{state:!0},_feedKind:{state:!0},_techAsk:{state:!0},_runDraft:{state:!0},_runSel:{state:!0},_conn:{state:!0},_jointPlace:{state:!0},_card:{state:!0},_cardJoin:{state:!0},_wallView3d:{state:!0},_ctx:{state:!0},_fixedHint:{state:!0},_phoneHint:{state:!0},_diagInvite:{state:!0},_floorMenu:{state:!0},_openingPreset:{state:!0},_measureLen:{state:!0},_packages:{state:!0},_rectSize:{state:!0},_tool:{state:!0},_toolMenu:{state:!0},_sideWidth:{state:!0},_moduleMsg:{state:!0},_settingsDialog:{state:!0},_settingsNav:{state:!0},_toolOpen:{state:!0},_viewMenu:{state:!0},_draft:{state:!0},_outdoorFree:{state:!0},_outdoorType:{state:!0},_poolShape:{state:!0},_pipeMode:{state:!0},_pipeDraft:{state:!0},_pipeId:{state:!0},_cursor:{state:!0},_guides:{state:!0},_view:{state:!0},_size:{state:!0},_images:{state:!0},_canUndo:{state:!0},_canRedo:{state:!0}};doc3dTimer;supporterChecked=!1;lastFurnTap=null;shiftHeld=!1;onShift=e=>{this.shiftHeld=e.shiftKey,e.key===" "&&(this.spaceHeld=!1)};spaceHeld=!1;onBlur=()=>this.spaceHeld=!1;kitPics=new Map;kitPicsAsked=new Set;cableCache=null;techPress=null;techStroke=null;wvZoom=null;wvTouch=new Map;wvPinch=null;wvTap=null;wvScale=1;techPick=!1;runDrag=null;runHover=null;jointDrag=null;fitDrag=null;runCtx3d=null;wall3dEl=null;wall3dKey="";liftRaf=0;lift=null;wallResize=null;wallDrag=null;wallPics=new Map;wallPicsAsked=new Set;diagInviteChecked=!1;fixedPan=!1;reframe3d=!1;pressTimer=0;pressStart=null;sideDrag=null;past=[];future=[];drag=null;pointers=new Map;pinch=null;fitted=!1;fittedView=null;resizeObserver;loadingImages=new Set;constructor(){super(),this.narrow=!1,this._floorId=null,this._roomId=null,this._vertex=null,this._openingId=null,this._furnitureId=null,this._multi=[],this._single=!1,this._multiMode=!1,this._deviceId=null,this._deviceQuery="",this._devSource="area",this._roofId=null,this._solarId=null,this._solarPick=!1,this._roofWinId=null,this._energyNote=null,this._placeHub=!1,this._cableId=null,this._expanded=new Set,this._notice=null,this._history=null,this._diag=null,this._diagView=!1,this._diagBusy=!1,this._diagNote="",this._spots=null,this._outdoorId=null,this._wallId=null,this._edgeHi=null,this._wallView=null,this._techMode=!1,this._feedKind=null,this._techAsk=null,this._wallSel=null,this._wallMulti=[],this._wallSingle=!1,this._wallGap=null,this._wallCat=null,this._wallQuery="",this._wallFrame=null,this._wallPicTick=0,this._wallPick=!1,this._runMode=null,this._runDraft=null,this._runSel=null,this._conn={from:"",vias:[],to:"",to2:""},this._jointPlace=null,this._card=null,this._cardJoin=null,this._wallView3d=(()=>{try{return localStorage.getItem("neonplan3d.wall3d")!=="0"}catch{return!0}})(),this._shiftX=0,this._shiftAll=!1,this._bgEdit=!1,this._bgRuler=null,this._bgRulerLen=0,this._bgLevel=null,this._bgMap=null,this._bgOpen=!1,this._shiftZ=0,this._floorMenu=!1,this._openingPreset="door",this._phoneHint=!0,this._diagInvite=!1,this._mapStartOff=!1;try{this._phoneHint=localStorage.getItem("neonplan3d.phoneHint")!=="0",this._mapStartOff=localStorage.getItem("neonplan3d.mapStart")==="0"}catch{}let e=!1;try{e=localStorage.getItem("neonplan3d.editor3d")==="1"}catch{}this._split=e,this._splitRatio=.55;try{let s=Number(localStorage.getItem("neonplan3d.editorSplit"));s>=20&&s<=80&&(this._splitRatio=s/100)}catch{}this._backupBusy=!1,this._supporter=!1,this._wall3d="cut",this._style3d="neon",this._names3d=!0;try{localStorage.getItem("neonplan3d.walls3d")==="auto"&&(this._wall3d="auto"),this._fx3d=localStorage.getItem("neonplan3d.editor_fx")!=="0",this._names3d=localStorage.getItem("neonplan3d.editor_names")!=="0";let s=localStorage.getItem("neonplan3d.editor_style");this._style3d=_d(s)?s:"neon"}catch{}this._doc3d=this._doc,this._sideOpen=!1;let t=!0;try{t=localStorage.getItem("neonplan3d.sidePinned")!=="0"}catch{}this._sidePinned=t;let n=!1;try{n=localStorage.getItem("neonplan3d.sideMin")==="1"}catch{}this._sideMin=n,this._preview=null,this._measureLen=3,this._packages=!1,this._rectSize=[4,3],this._tool="select",this._toolMenu=null;let i=320;try{i=Number(localStorage.getItem("neonplan3d.sideWidth"))||320}catch{}this._sideWidth=Math.min(640,Math.max(280,i)),this._moduleMsg=null,this._settingsDialog=null,this._settingsNav=!1,this._toolOpen=null,this._viewMenu=!1,this._draft=[],this._outdoorFree=!1,this._outdoorType="lawn",this._poolShape="rect",this._pipeMode=!1,this._pipeDraft=null,this._pipeId=null,this._cursor=null,this._guides={},this._view={scale:50,ox:40,oy:40},this._size={w:800,h:600},this._images={},this._canUndo=!1,this._canRedo=!1}t(e,t){return fe(this.hass,e,t)}connectedCallback(){super.connectedCallback(),window.addEventListener("keydown",this.onKey),window.addEventListener("keyup",this.onShift),window.addEventListener("blur",this.onBlur)}disconnectedCallback(){super.disconnectedCallback(),window.removeEventListener("keydown",this.onKey),window.removeEventListener("keyup",this.onShift),window.removeEventListener("blur",this.onBlur),this.resizeObserver?.disconnect()}willUpdate(e){if(e.has("packs")&&eo(this.packs??[]),(e.has("packs")||e.has("hass"))&&this.hass&&this.packs?.some(t=>t.module)&&ta(this.hass,this.packs).then(()=>this.requestUpdate()),e.has("_doc")&&ll(this._doc),e.has("hass")&&this.hass&&!Ta(this.hass.language)&&Ia(this.hass.language).then(()=>this.requestUpdate()),e.has("_doc")&&(this._split||this._wallView)&&this.queue3d(),(e.has("_split")&&this._split||e.has("_wallView")&&this._wallView)&&(this._doc3d=this._doc),e.has("_runDraft")&&this._wallView&&(this._doc3d=this.docWithDraft()),e.has("_tool")&&this.houseTool&&!this._split&&!this.narrow&&(this._split=!0),e.has("_tool")&&(this.houseTool||e.get("_tool")==="roof"||e.get("_tool")==="energy")&&(this.reframe3d=!0),e.has("planId")&&e.get("planId")!==void 0&&(this.past=[],this.future=[],this._canUndo=!1,this._canRedo=!1,this._floorId=null,this._roomId=null,this._history=null,this.fitted=!1),e.has("building")&&this.building!==this._doc){this._doc=this.building,this._doc3d=this.building;let t=this._doc.settings.editor_floor;this._floorId===null&&t&&this._doc.floors.some(n=>n.id===t)&&(this._floorId=t),this._doc.floors.some(n=>n.id===this._floorId)||(this._floorId=this._doc.floors[0]?.id??null),this.floor?.rooms.some(n=>n.id===this._roomId)||(this._roomId=null)}}firstUpdated(){let e=this.renderRoot.querySelector(".fp3d-canvas-wrap");this.resizeObserver=new ResizeObserver(()=>{this._size={w:e.clientWidth,h:e.clientHeight},(!this.fitted||this._view===this.fittedView)&&this._size.w>0&&(this.fitted=!0,this.fit())}),this.resizeObserver.observe(e)}queue3d(){clearTimeout(this.doc3dTimer),this.doc3dTimer=setTimeout(()=>this._doc3d=this.docWithDraft(),150)}onSplitDown(e){let t=e.currentTarget.parentElement,n=e.currentTarget;n.setPointerCapture(e.pointerId);let i=t.getBoundingClientRect(),s=r=>{this._splitRatio=Math.min(.8,Math.max(.2,(r.clientX-i.left)/i.width))},o=()=>{n.removeEventListener("pointermove",s),n.removeEventListener("pointerup",o),n.removeEventListener("pointercancel",o);try{localStorage.setItem("neonplan3d.editorSplit",String(Math.round(this._splitRatio*100)))}catch{}};n.addEventListener("pointermove",s),n.addEventListener("pointerup",o),n.addEventListener("pointercancel",o),e.preventDefault()}toggleSplit(){this._split=!this._split;try{localStorage.setItem("neonplan3d.editor3d",this._split?"1":"0")}catch{}}onFurnitureMoved3d(e){let{id:t,x:n,z:i}=e.detail,s=this._doc.settings.wall_interior,o=this._wallView?this.wallSelection():this._furnitureId?this.selection():[],r=o.includes(t)&&o.length>1?o:[];if(r.length){let l=this.floor?.furniture.find(p=>p.id===t);if(!l||r.some(p=>this.isFixedItem("furniture",p)))return;let h=x(n-l.x),d=x(i-l.z),c=new Set(r);this.change((p,u)=>{for(let m of u.furniture)c.has(m.id)&&Object.assign(m,{x:x(m.x+h),z:x(m.z+d)})});return}this.change(l=>{for(let h of l.floors){let d=h.furniture.find(w=>w.id===t);if(!d)continue;let[c,p]=Qo(h,d.x,d.z,n,i),[u,m]=er(h,d,c,p,s),g=pi(h,d,s),v=g?Math.hypot(g.x-d.x,g.z-d.z):1/0;Object.assign(d,{x:u,z:m});let _=pi(h,d,s);_&&Math.hypot(_.x-u,_.z-m)<=v+.01&&Object.assign(d,_)}})}onDeviceMoved3d(e){let{id:t,x:n,z:i}=e.detail;this.change(s=>{for(let o of s.floors){let r=o.placements.find(d=>d.entity_id===t);if(!r)continue;let[l,h]=Qo(o,r.x,r.z,n,i);Object.assign(r,{x:l,z:h})}})}render3dBar(){if(!this.isAdmin)return b;let e=this.furnitureItem,t=this.device;if(e){let n=mt(e),i=(s,o,r=.05)=>f`<label class="fp3d-3d-size" title=${this.t(`size_${s}`)}
+    `]};customElements.get("fp3d-plan-manager")||customElements.define("fp3d-plan-manager",ka);var Us=10,Hm=-5,Qu=new Set(["vertex","room","device","opening","furniture","furnset","rotate","resize","outdoor","roofmove","roofcorner","roofvertex","outvertex","outbox","pipept","poolport","pooldev","pooljoint","solarmove","solarturn","cablept","holopt","roomlabel","bgmove","bgscale","bgrotate"]),ep=100,tp=(a,e)=>{let t=((a+e)%360+360)%360;return t>180?t-360:t},$a={base:["kitchen","sink","stove","dishwasher","sideboard","dresser","tv_board","nightstand","washbasin","washer","dryer","worktop","desk"],hang:["kitchen_wall","tv_wall","shelf","lamp_wall","radiator","ac_unit","led_strip"],tall:["kitchen_tall","fridge","wardrobe","tall_cabinet","shelf","coat_rack"],living:["sofa","armchair","bed","bunk_bed","bench","corner_bench","plant"],light:["lamp_wall","lamp_floor","led_strip","lamp_table"],switches:["wall_switch","wall_socket","wifi_ap","water_heater"]},Lm=new Set(["kitchen_wall","tv_wall","lamp_wall","shelf","led_strip","ac_unit"]),Zs=new Set(["kitchen","kitchen_wall","kitchen_tall","sideboard","dresser","tv_board","worktop","wardrobe","tall_cabinet","shelf","desk"]),Wm={kitchen:.15,kitchen_wall:.2,kitchen_tall:.3,sideboard:.4,dresser:.4,tv_board:.6,worktop:.1,wardrobe:.4,tall_cabinet:.3,shelf:.25,desk:.6},Ai=10,x=a=>Math.round(a*1e3)/1e3,xa=.06;function ut(a,e){a&&Object.assign(a,e)}function Aa(a,e){if(a.length<3)return a.slice(1);let t=a[0],n=a[a.length-1],i=0,s=-1,o=Math.hypot(n.s-t.s,n.y-t.y)||1;for(let r=1;r<a.length-1;r++){let l=a[r],h=Math.abs((n.s-t.s)*(t.y-l.y)-(t.s-l.s)*(n.y-t.y))/o;h>i&&([i,s]=[h,r])}return i<=e||s<0?[]:[...Aa(a.slice(0,s+1),e),a[s],...Aa(a.slice(s),e)]}function Om(a){if(a.length<2)return a;let e=o=>Math.round(o*20)/20,t=[{s:a[0].s,y:a[0].y}];for(let o=1;o<a.length;o++){let r=t[t.length-1],l=a[o],d=Math.abs(l.s-r.s)>=Math.abs(l.y-r.y)?{s:e(l.s),y:r.y}:{s:r.s,y:e(l.y)},c=t.length>1?t[t.length-2]:null;c&&(c.y===r.y&&d.y===r.y||c.s===r.s&&d.s===r.s)&&t.pop(),!(Math.hypot(d.s-t[t.length-1].s,d.y-t[t.length-1].y)<.08&&o<a.length-1)&&t.push(d)}let n=a[a.length-1],i=t[t.length-1];t.pop();let s=t[t.length-1];return s&&Math.abs(n.s-s.s)>=.08&&Math.abs(n.y-s.y)>=.08&&t.push(s.y===i.y||t.length<2?{s:e(n.s),y:s.y}:{s:s.s,y:e(n.y)}),t.push({s:n.s,y:n.y}),t}function bn(a,e,t){let[n,,i]=lt(a,e,0,t);return[x(n),x(i)]}function Sa(a,e){let t=et(a,e),n=0;for(let i=1;i<t.length;i++)n+=Math.hypot(t[i][0]-t[i-1][0],t[i][1]-t[i-1][1],t[i][2]-t[i-1][2]);return n}var np={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]},Cm=new Set(["parking","stairwell","rug","grid_point","waste_bin","mailbox","wall_switch","wall_socket","wifi_ap","water_heater"]);function Ma(a){let e=de(a);return e?.family==="meter"&&(e.tags??[]).some(t=>/^(gas|water|wasser)$/i.test(t))}var Nm=a=>!0,Ra=null;typeof document<"u"&&document.addEventListener("pointerdown",a=>Ra=a.composedPath()[0]??null,!0);var Ri=a=>a.target===a.currentTarget&&(Ra===null||Ra===a.currentTarget),Fa=class extends me{static properties={_shiftX:{state:!0},_shiftAll:{state:!0},_bgEdit:{state:!0},_bgRuler:{state:!0},_bgRulerLen:{state:!0},_bgLevel:{state:!0},_bgMap:{state:!0},_mapStartOff:{state:!0},_bgOpen:{state:!0},_shiftZ:{state:!0},hass:{attribute:!1},building:{attribute:!1},planId:{attribute:!1},plans:{attribute:!1},trash:{attribute:!1},locatePlan:{attribute:!1},narrow:{type:Boolean},packs:{attribute:!1},_preview:{state:!0},_doc:{state:!0},_doc3d:{state:!0},_split:{state:!0},_splitRatio:{state:!0},_backupBusy:{state:!0},_supporter:{state:!0},_wall3d:{state:!0},_fx3d:{state:!0},_names3d:{state:!0},_style3d:{state:!0},_styleSel:{state:!0},_surrBusy:{state:!0},_surrError:{state:!0},_surrRadius:{state:!0},_sidePinned:{state:!0},_sideMin:{state:!0},_sideOpen:{state:!0},_floorId:{state:!0},_roomId:{state:!0},_vertex:{state:!0},_openingId:{state:!0},_furnitureId:{state:!0},_multi:{state:!0},_single:{state:!0},_multiMode:{state:!0},_deviceId:{state:!0},_deviceQuery:{state:!0},_devSource:{state:!0},_roofId:{state:!0},_solarId:{state:!0},_solarPick:{state:!0},_roofWinId:{state:!0},_energyNote:{state:!0},_placeHub:{state:!0},_cableId:{state:!0},_expanded:{state:!0},_notice:{state:!0},_history:{state:!0},_diag:{state:!0},_diagView:{state:!0},_diagBusy:{state:!0},_diagNote:{state:!0},_spots:{state:!0},_outdoorId:{state:!0},_wallId:{state:!0},_edgeHi:{state:!0},_wallView:{state:!0},_wallSel:{state:!0},_wallMulti:{state:!0},_wallSingle:{state:!0},_wallGap:{state:!0},_wallCat:{state:!0},_wallQuery:{state:!0},_wallFrame:{state:!0},_wallPicTick:{state:!0},_wallPick:{state:!0},_runMode:{state:!0},_techMode:{state:!0},_feedKind:{state:!0},_techAsk:{state:!0},_runDraft:{state:!0},_runSel:{state:!0},_conn:{state:!0},_jointPlace:{state:!0},_card:{state:!0},_cardJoin:{state:!0},_wallView3d:{state:!0},_ctx:{state:!0},_fixedHint:{state:!0},_phoneHint:{state:!0},_diagInvite:{state:!0},_floorMenu:{state:!0},_openingPreset:{state:!0},_measureLen:{state:!0},_packages:{state:!0},_rectSize:{state:!0},_tool:{state:!0},_toolMenu:{state:!0},_sideWidth:{state:!0},_moduleMsg:{state:!0},_settingsDialog:{state:!0},_settingsNav:{state:!0},_toolOpen:{state:!0},_viewMenu:{state:!0},_draft:{state:!0},_outdoorFree:{state:!0},_outdoorType:{state:!0},_poolShape:{state:!0},_pipeMode:{state:!0},_pipeDraft:{state:!0},_pipeId:{state:!0},_cursor:{state:!0},_guides:{state:!0},_view:{state:!0},_size:{state:!0},_images:{state:!0},_canUndo:{state:!0},_canRedo:{state:!0}};doc3dTimer;supporterChecked=!1;lastFurnTap=null;shiftHeld=!1;onShift=e=>{this.shiftHeld=e.shiftKey,e.key===" "&&(this.spaceHeld=!1)};spaceHeld=!1;onBlur=()=>this.spaceHeld=!1;kitPics=new Map;kitPicsAsked=new Set;cableCache=null;techPress=null;techStroke=null;wvZoom=null;wvTouch=new Map;wvPinch=null;wvTap=null;wvScale=1;techPick=!1;runDrag=null;runHover=null;jointDrag=null;fitDrag=null;runCtx3d=null;wall3dEl=null;wall3dKey="";liftRaf=0;lift=null;wallResize=null;wallDrag=null;wallPics=new Map;wallPicsAsked=new Set;diagInviteChecked=!1;fixedPan=!1;reframe3d=!1;pressTimer=0;pressStart=null;sideDrag=null;past=[];future=[];drag=null;pointers=new Map;pinch=null;fitted=!1;fittedView=null;resizeObserver;loadingImages=new Set;constructor(){super(),this.narrow=!1,this._floorId=null,this._roomId=null,this._vertex=null,this._openingId=null,this._furnitureId=null,this._multi=[],this._single=!1,this._multiMode=!1,this._deviceId=null,this._deviceQuery="",this._devSource="area",this._roofId=null,this._solarId=null,this._solarPick=!1,this._roofWinId=null,this._energyNote=null,this._placeHub=!1,this._cableId=null,this._expanded=new Set,this._notice=null,this._history=null,this._diag=null,this._diagView=!1,this._diagBusy=!1,this._diagNote="",this._spots=null,this._outdoorId=null,this._wallId=null,this._edgeHi=null,this._wallView=null,this._techMode=!1,this._feedKind=null,this._techAsk=null,this._wallSel=null,this._wallMulti=[],this._wallSingle=!1,this._wallGap=null,this._wallCat=null,this._wallQuery="",this._wallFrame=null,this._wallPicTick=0,this._wallPick=!1,this._runMode=null,this._runDraft=null,this._runSel=null,this._conn={from:"",vias:[],to:"",to2:""},this._jointPlace=null,this._card=null,this._cardJoin=null,this._wallView3d=(()=>{try{return localStorage.getItem("neonplan3d.wall3d")!=="0"}catch{return!0}})(),this._shiftX=0,this._shiftAll=!1,this._bgEdit=!1,this._bgRuler=null,this._bgRulerLen=0,this._bgLevel=null,this._bgMap=null,this._bgOpen=!1,this._shiftZ=0,this._floorMenu=!1,this._openingPreset="door",this._phoneHint=!0,this._diagInvite=!1,this._mapStartOff=!1;try{this._phoneHint=localStorage.getItem("neonplan3d.phoneHint")!=="0",this._mapStartOff=localStorage.getItem("neonplan3d.mapStart")==="0"}catch{}let e=!1;try{e=localStorage.getItem("neonplan3d.editor3d")==="1"}catch{}this._split=e,this._splitRatio=.55;try{let s=Number(localStorage.getItem("neonplan3d.editorSplit"));s>=20&&s<=80&&(this._splitRatio=s/100)}catch{}this._backupBusy=!1,this._supporter=!1,this._wall3d="cut",this._style3d="cardboard",this._names3d=!1;try{localStorage.getItem("neonplan3d.walls3d")==="auto"&&(this._wall3d="auto"),this._fx3d=localStorage.getItem("neonplan3d.editor_fx")!=="0",this._names3d=localStorage.getItem("neonplan3d.editor_names")==="1";let s=localStorage.getItem("neonplan3d.editor_style");this._style3d=_d(s)?s:"cardboard"}catch{}this._doc3d=this._doc,this._sideOpen=!1;let t=!0;try{t=localStorage.getItem("neonplan3d.sidePinned")!=="0"}catch{}this._sidePinned=t;let n=!1;try{n=localStorage.getItem("neonplan3d.sideMin")==="1"}catch{}this._sideMin=n,this._preview=null,this._measureLen=3,this._packages=!1,this._rectSize=[4,3],this._tool="select",this._toolMenu=null;let i=320;try{i=Number(localStorage.getItem("neonplan3d.sideWidth"))||320}catch{}this._sideWidth=Math.min(640,Math.max(280,i)),this._moduleMsg=null,this._settingsDialog=null,this._settingsNav=!1,this._toolOpen=null,this._viewMenu=!1,this._draft=[],this._outdoorFree=!1,this._outdoorType="lawn",this._poolShape="rect",this._pipeMode=!1,this._pipeDraft=null,this._pipeId=null,this._cursor=null,this._guides={},this._view={scale:50,ox:40,oy:40},this._size={w:800,h:600},this._images={},this._canUndo=!1,this._canRedo=!1}t(e,t){return fe(this.hass,e,t)}connectedCallback(){super.connectedCallback(),window.addEventListener("keydown",this.onKey),window.addEventListener("keyup",this.onShift),window.addEventListener("blur",this.onBlur)}disconnectedCallback(){super.disconnectedCallback(),window.removeEventListener("keydown",this.onKey),window.removeEventListener("keyup",this.onShift),window.removeEventListener("blur",this.onBlur),this.resizeObserver?.disconnect()}willUpdate(e){if(e.has("packs")&&eo(this.packs??[]),(e.has("packs")||e.has("hass"))&&this.hass&&this.packs?.some(t=>t.module)&&ta(this.hass,this.packs).then(()=>this.requestUpdate()),e.has("_doc")&&ll(this._doc),e.has("hass")&&this.hass&&!Ta(this.hass.language)&&Ia(this.hass.language).then(()=>this.requestUpdate()),e.has("_doc")&&(this._split||this._wallView)&&this.queue3d(),(e.has("_split")&&this._split||e.has("_wallView")&&this._wallView)&&(this._doc3d=this._doc),e.has("_runDraft")&&this._wallView&&(this._doc3d=this.docWithDraft()),e.has("_tool")&&this.houseTool&&!this._split&&!this.narrow&&(this._split=!0),e.has("_tool")&&(this.houseTool||e.get("_tool")==="roof"||e.get("_tool")==="energy")&&(this.reframe3d=!0),e.has("planId")&&e.get("planId")!==void 0&&(this.past=[],this.future=[],this._canUndo=!1,this._canRedo=!1,this._floorId=null,this._roomId=null,this._history=null,this.fitted=!1),e.has("building")&&this.building!==this._doc){this._doc=this.building,this._doc3d=this.building;let t=this._doc.settings.editor_floor;this._floorId===null&&t&&this._doc.floors.some(n=>n.id===t)&&(this._floorId=t),this._doc.floors.some(n=>n.id===this._floorId)||(this._floorId=this._doc.floors[0]?.id??null),this.floor?.rooms.some(n=>n.id===this._roomId)||(this._roomId=null)}}firstUpdated(){let e=this.renderRoot.querySelector(".fp3d-canvas-wrap");this.resizeObserver=new ResizeObserver(()=>{this._size={w:e.clientWidth,h:e.clientHeight},(!this.fitted||this._view===this.fittedView)&&this._size.w>0&&(this.fitted=!0,this.fit())}),this.resizeObserver.observe(e)}queue3d(){clearTimeout(this.doc3dTimer),this.doc3dTimer=setTimeout(()=>this._doc3d=this.docWithDraft(),150)}onSplitDown(e){let t=e.currentTarget.parentElement,n=e.currentTarget;n.setPointerCapture(e.pointerId);let i=t.getBoundingClientRect(),s=r=>{this._splitRatio=Math.min(.8,Math.max(.2,(r.clientX-i.left)/i.width))},o=()=>{n.removeEventListener("pointermove",s),n.removeEventListener("pointerup",o),n.removeEventListener("pointercancel",o);try{localStorage.setItem("neonplan3d.editorSplit",String(Math.round(this._splitRatio*100)))}catch{}};n.addEventListener("pointermove",s),n.addEventListener("pointerup",o),n.addEventListener("pointercancel",o),e.preventDefault()}toggleSplit(){this._split=!this._split;try{localStorage.setItem("neonplan3d.editor3d",this._split?"1":"0")}catch{}}onFurnitureMoved3d(e){let{id:t,x:n,z:i}=e.detail,s=this._doc.settings.wall_interior,o=this._wallView?this.wallSelection():this._furnitureId?this.selection():[],r=o.includes(t)&&o.length>1?o:[];if(r.length){let l=this.floor?.furniture.find(p=>p.id===t);if(!l||r.some(p=>this.isFixedItem("furniture",p)))return;let h=x(n-l.x),d=x(i-l.z),c=new Set(r);this.change((p,u)=>{for(let m of u.furniture)c.has(m.id)&&Object.assign(m,{x:x(m.x+h),z:x(m.z+d)})});return}this.change(l=>{for(let h of l.floors){let d=h.furniture.find(w=>w.id===t);if(!d)continue;let[c,p]=Qo(h,d.x,d.z,n,i),[u,m]=er(h,d,c,p,s),g=pi(h,d,s),v=g?Math.hypot(g.x-d.x,g.z-d.z):1/0;Object.assign(d,{x:u,z:m});let _=pi(h,d,s);_&&Math.hypot(_.x-u,_.z-m)<=v+.01&&Object.assign(d,_)}})}onDeviceMoved3d(e){let{id:t,x:n,z:i}=e.detail;this.change(s=>{for(let o of s.floors){let r=o.placements.find(d=>d.entity_id===t);if(!r)continue;let[l,h]=Qo(o,r.x,r.z,n,i);Object.assign(r,{x:l,z:h})}})}render3dBar(){if(!this.isAdmin)return b;let e=this.furnitureItem,t=this.device;if(e){let n=mt(e),i=(s,o,r=.05)=>f`<label class="fp3d-3d-size" title=${this.t(`size_${s}`)}
         >${o}
         <input
           type=${this.unit==="imperial"?"text":"number"}
@@ -2283,12 +2284,12 @@ ${this.planLine?`plan: ${this.plan}
         .ghostOn=${this._fx3d}
         .sunFx=${this._fx3d}
         .keepRoof=${this._tool==="roof"||this._tool==="energy"}
-        .markerMode=${"important"}
+        .markerMode=${"none"}
         .heatMode=${"none"}
         .theme=${this._style3d}
         .packs=${this.packs}
         .showEnergy=${!1}
-        .holograms=${this._tool==="energy"?!0:null}
+        .holograms=${!1}
         .flows=${!1}
         ?furnish=${this.isAdmin}
         .surfaceGrab=${this.isAdmin&&this.houseTool?this.surfaceGrabber:null}
@@ -2908,7 +2909,7 @@ ${this.planLine?`plan: ${this.plan}
                             </div>`:b}`})}
                   </div>`:b}
           </div>`})}
-        ${p("furniture",this.t("tool_furniture"))} ${p("energy",this.t("tool_energy"))}
+        ${p("furniture",this.t("tool_furniture"))}
       </div>
       <div class="fp3d-seg fp3d-seg-menu">
         <button class="fp3d-undo" ?disabled=${!this._canUndo} @click=${()=>this.undo()} title=${`${this.t("undo")} (Ctrl+Z)`} aria-label=${this.t("undo")}>↶</button>
@@ -2916,7 +2917,6 @@ ${this.planLine?`plan: ${this.plan}
       </div>
       <div class="fp3d-seg fp3d-seg-menu">
         <button aria-pressed=${this._split} title=${this.t("split_3d_hint")} @click=${()=>(c(),this.toggleSplit())}>${this.t("split_3d")}</button>
-        <button aria-pressed=${this._wallPick} title=${this.t("wall_view_open")} @click=${u=>(c(),this.toggleWallPick(u.currentTarget))}>${this.t("wall_view")}</button>
         <button title=${this.t("fit_hint")} @click=${()=>(c(),this.fit())}>${this.t("fit")}</button>
       </div>
       ${this.renderSettingsMenu(c)}`}renderSettingsMenu(e){let t=()=>{e();let n=this.settingsGroups().flatMap(s=>s.topics),i=n.find(s=>s.key===this.settingsLast&&s.key!=="locate")??n.find(s=>s.key!=="locate");i&&this.pickTopic(i.key)};return f`<div class="fp3d-seg fp3d-seg-menu fp3d-seg-settings">
@@ -5850,7 +5850,7 @@ ${this.planLine?`plan: ${this.plan}
         position: relative;
         min-height: 0;
         overflow: hidden;
-        background: radial-gradient(ellipse at 50% 35%, var(--fp3d-bg2), var(--fp3d-bg) 75%);
+        background: #f8f9fb;
       }
       svg.fp3d-plan {
         position: absolute;
@@ -5867,41 +5867,41 @@ ${this.planLine?`plan: ${this.plan}
         cursor: crosshair;
       }
       .fp3d-grid-minor {
-        stroke: rgba(55, 224, 255, 0.05);
+        stroke: rgba(0, 0, 0, 0.035);
         stroke-width: 1;
       }
       .fp3d-grid-major {
-        stroke: rgba(91, 124, 255, 0.16);
+        stroke: rgba(0, 0, 0, 0.08);
         stroke-width: 1;
       }
       .fp3d-origin {
-        fill: rgba(91, 124, 255, 0.5);
+        fill: rgba(29, 29, 31, 0.28);
       }
       .fp3d-ghost {
         fill: none;
-        stroke: rgba(138, 155, 184, 0.35);
+        stroke: rgba(0, 0, 0, 0.16);
         stroke-dasharray: 4 4;
       }
       .fp3d-wall {
-        fill: #1b2a47;
+        fill: #3a3a3c;
       }
       .fp3d-wall-ext {
-        fill: #22345a;
+        fill: #2c2c2e;
       }
       .fp3d-room {
-        fill: rgba(55, 224, 255, 0.05);
-        stroke: rgba(55, 224, 255, 0.75);
-        stroke-width: 1.5;
+        fill: rgba(255, 255, 255, 0.72);
+        stroke: rgba(0, 0, 0, 0.22);
+        stroke-width: 1.4;
         stroke-linejoin: round;
         cursor: pointer;
       }
       .fp3d-room:hover {
-        fill: rgba(55, 224, 255, 0.09);
+        fill: rgba(29, 29, 31, 0.04);
       }
       .fp3d-room-sel {
-        fill: rgba(55, 224, 255, 0.14);
-        stroke: var(--fp3d-accent);
-        stroke-width: 2.5;
+        fill: rgba(29, 29, 31, 0.07);
+        stroke: #1d1d1f;
+        stroke-width: 2.2;
       }
       .fp3d-room-name {
         fill: var(--fp3d-text);
@@ -5988,12 +5988,24 @@ ${this.planLine?`plan: ${this.plan}
       }
       .fp3d-hint {
         position: absolute;
-        left: 12px;
-        right: 12px;
-        bottom: 8px;
+        left: 50%;
+        bottom: 12px;
+        transform: translateX(-50%);
+        max-width: calc(100% - 24px);
         margin: 0;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.72);
+        -webkit-backdrop-filter: saturate(180%) blur(18px);
+        backdrop-filter: saturate(180%) blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 16px rgba(0, 0, 0, 0.07);
         font-size: 12px;
+        font-weight: 500;
         color: var(--fp3d-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         pointer-events: none;
       }
       .fp3d-side-grip {
@@ -6010,10 +6022,13 @@ ${this.planLine?`plan: ${this.plan}
         background: linear-gradient(90deg, rgba(55, 224, 255, 0.35), transparent);
       }
       .fp3d-side {
-        border-left: 1px solid var(--fp3d-line);
-        background: var(--fp3d-chrome-solid);
+        border-left: 1px solid rgba(0, 0, 0, 0.08);
+        background: rgba(247, 248, 250, 0.92);
+        -webkit-backdrop-filter: saturate(180%) blur(32px);
+        backdrop-filter: saturate(180%) blur(32px);
+        box-shadow: -8px 0 32px rgba(0, 0, 0, 0.08);
         overflow-y: auto;
-        padding: 12px 14px 24px;
+        padding: 14px 16px 24px;
         display: flex;
         flex-direction: column;
         gap: 18px;
@@ -7183,6 +7198,16 @@ ${this.planLine?`plan: ${this.plan}
       .fp3d-narrow .fp3d-settings-word {
         display: none;
       }
+      @keyframes fp3d-dialog-in {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 10px, 0) scale(0.97);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
+        }
+      }
       .fp3d-dialog-veil {
         position: fixed;
         inset: 0;
@@ -7190,18 +7215,24 @@ ${this.planLine?`plan: ${this.plan}
         display: grid;
         place-items: center;
         padding: 16px;
-        background: rgba(2, 6, 14, 0.55);
+        background: rgba(15, 23, 42, 0.22);
+        -webkit-backdrop-filter: blur(4px);
+        backdrop-filter: blur(4px);
       }
       .fp3d-dialog {
         width: min(640px, 100%);
         max-height: calc(100% - 16px);
         overflow: auto;
-        padding: 14px 18px 18px;
-        border-radius: 18px;
-        border: 1px solid var(--fp3d-accent, #22d3ee);
-        background: var(--fp3d-panel, #0d1628);
-        box-shadow: 0 0 40px rgba(34, 211, 238, 0.2);
+        padding: 18px 22px 22px;
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.88);
+        background: rgba(246, 247, 249, 0.88);
+        -webkit-backdrop-filter: saturate(180%) blur(36px);
+        backdrop-filter: saturate(180%) blur(36px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 22px 60px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.05);
+        color: var(--fp3d-text);
         outline: none;
+        animation: fp3d-dialog-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
       }
       .fp3d-dialog-head {
         display: flex;
@@ -7295,23 +7326,28 @@ ${this.planLine?`plan: ${this.plan}
         color: var(--fp3d-soft);
       }
       .fp3d-set-item {
-        padding: 6px 10px;
+        padding: 7px 12px;
         border: 1px solid transparent;
-        border-radius: 8px;
+        border-radius: 10px;
         background: none;
-        color: var(--fp3d-text);
+        color: var(--fp3d-muted);
         font: inherit;
-        font-size: 14px;
+        font-size: 13.5px;
+        font-weight: 500;
         text-align: left;
         cursor: pointer;
+        transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
       }
       .fp3d-set-item:hover {
-        background: rgba(55, 224, 255, 0.08);
+        background: rgba(255, 255, 255, 0.55);
+        color: var(--fp3d-text);
       }
       .fp3d-set-item[aria-current="true"] {
-        background: rgba(55, 224, 255, 0.14);
-        border-color: var(--fp3d-accent);
+        background: rgba(255, 255, 255, 0.92);
+        border-color: rgba(255, 255, 255, 0.96);
+        color: var(--fp3d-text);
         font-weight: 600;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07), inset 0 1px 0 #fff;
       }
       .fp3d-set-main {
         min-width: 0;
@@ -7321,7 +7357,8 @@ ${this.planLine?`plan: ${this.plan}
       h3.fp3d-set-title {
         margin: 0 0 12px;
         font-size: 18px;
-        letter-spacing: 0;
+        font-weight: 600;
+        letter-spacing: -0.02em;
         text-transform: none;
         color: var(--fp3d-text);
       }
@@ -7329,8 +7366,8 @@ ${this.planLine?`plan: ${this.plan}
         display: none;
         padding: 10px 12px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
-        background: #0a1324;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        background: rgba(255, 255, 255, 0.72);
         color: var(--fp3d-text);
         font: inherit;
       }

@@ -870,14 +870,14 @@ export class Fp3dEditor extends LitElement {
     this._supporter = false;
     // the 3D pane's wall view stays as it was last set on this device (#309)
     this._wall3d = "cut";
-    this._style3d = "neon";
-    this._names3d = true;
+    this._style3d = "cardboard";
+    this._names3d = false;
     try {
       if (localStorage.getItem("neonplan3d.walls3d") === "auto") this._wall3d = "auto";
       this._fx3d = localStorage.getItem("neonplan3d.editor_fx") !== "0";
-      this._names3d = localStorage.getItem("neonplan3d.editor_names") !== "0";
+      this._names3d = localStorage.getItem("neonplan3d.editor_names") === "1";
       const st = localStorage.getItem("neonplan3d.editor_style");
-      this._style3d = isStyleChoice(st) ? st : "neon";
+      this._style3d = isStyleChoice(st) ? st : "cardboard";
     } catch {
       // no storage: the default
     }
@@ -1307,12 +1307,12 @@ export class Fp3dEditor extends LitElement {
         .ghostOn=${this._fx3d}
         .sunFx=${this._fx3d}
         .keepRoof=${this._tool === "roof" || this._tool === "energy"}
-        .markerMode=${"important"}
+        .markerMode=${"none"}
         .heatMode=${"none"}
         .theme=${this._style3d}
         .packs=${this.packs}
         .showEnergy=${false}
-        .holograms=${this._tool === "energy" ? true : null}
+        .holograms=${false}
         .flows=${false}
         ?furnish=${this.isAdmin}
         .surfaceGrab=${this.isAdmin && this.houseTool ? this.surfaceGrabber : null}
@@ -6004,7 +6004,7 @@ export class Fp3dEditor extends LitElement {
               : nothing}
           </div>`;
         })}
-        ${plain("furniture", this.t("tool_furniture"))} ${plain("energy", this.t("tool_energy"))}
+        ${plain("furniture", this.t("tool_furniture"))}
       </div>
       <div class="fp3d-seg fp3d-seg-menu">
         <button class="fp3d-undo" ?disabled=${!this._canUndo} @click=${() => this.undo()} title=${`${this.t("undo")} (Ctrl+Z)`} aria-label=${this.t("undo")}>↶</button>
@@ -6012,7 +6012,6 @@ export class Fp3dEditor extends LitElement {
       </div>
       <div class="fp3d-seg fp3d-seg-menu">
         <button aria-pressed=${this._split} title=${this.t("split_3d_hint")} @click=${() => (close(), this.toggleSplit())}>${this.t("split_3d")}</button>
-        <button aria-pressed=${this._wallPick} title=${this.t("wall_view_open")} @click=${(e: Event) => (close(), this.toggleWallPick(e.currentTarget as HTMLElement))}>${this.t("wall_view")}</button>
         <button title=${this.t("fit_hint")} @click=${() => (close(), this.fit())}>${this.t("fit")}</button>
       </div>
       ${this.renderSettingsMenu(close)}`;
@@ -15431,7 +15430,7 @@ export class Fp3dEditor extends LitElement {
         position: relative;
         min-height: 0;
         overflow: hidden;
-        background: radial-gradient(ellipse at 50% 35%, var(--fp3d-bg2), var(--fp3d-bg) 75%);
+        background: #f8f9fb;
       }
       svg.fp3d-plan {
         position: absolute;
@@ -15448,41 +15447,41 @@ export class Fp3dEditor extends LitElement {
         cursor: crosshair;
       }
       .fp3d-grid-minor {
-        stroke: rgba(55, 224, 255, 0.05);
+        stroke: rgba(0, 0, 0, 0.035);
         stroke-width: 1;
       }
       .fp3d-grid-major {
-        stroke: rgba(91, 124, 255, 0.16);
+        stroke: rgba(0, 0, 0, 0.08);
         stroke-width: 1;
       }
       .fp3d-origin {
-        fill: rgba(91, 124, 255, 0.5);
+        fill: rgba(29, 29, 31, 0.28);
       }
       .fp3d-ghost {
         fill: none;
-        stroke: rgba(138, 155, 184, 0.35);
+        stroke: rgba(0, 0, 0, 0.16);
         stroke-dasharray: 4 4;
       }
       .fp3d-wall {
-        fill: #1b2a47;
+        fill: #3a3a3c;
       }
       .fp3d-wall-ext {
-        fill: #22345a;
+        fill: #2c2c2e;
       }
       .fp3d-room {
-        fill: rgba(55, 224, 255, 0.05);
-        stroke: rgba(55, 224, 255, 0.75);
-        stroke-width: 1.5;
+        fill: rgba(255, 255, 255, 0.72);
+        stroke: rgba(0, 0, 0, 0.22);
+        stroke-width: 1.4;
         stroke-linejoin: round;
         cursor: pointer;
       }
       .fp3d-room:hover {
-        fill: rgba(55, 224, 255, 0.09);
+        fill: rgba(29, 29, 31, 0.04);
       }
       .fp3d-room-sel {
-        fill: rgba(55, 224, 255, 0.14);
-        stroke: var(--fp3d-accent);
-        stroke-width: 2.5;
+        fill: rgba(29, 29, 31, 0.07);
+        stroke: #1d1d1f;
+        stroke-width: 2.2;
       }
       .fp3d-room-name {
         fill: var(--fp3d-text);
@@ -15569,12 +15568,24 @@ export class Fp3dEditor extends LitElement {
       }
       .fp3d-hint {
         position: absolute;
-        left: 12px;
-        right: 12px;
-        bottom: 8px;
+        left: 50%;
+        bottom: 12px;
+        transform: translateX(-50%);
+        max-width: calc(100% - 24px);
         margin: 0;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.72);
+        -webkit-backdrop-filter: saturate(180%) blur(18px);
+        backdrop-filter: saturate(180%) blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 16px rgba(0, 0, 0, 0.07);
         font-size: 12px;
+        font-weight: 500;
         color: var(--fp3d-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         pointer-events: none;
       }
       .fp3d-side-grip {
@@ -15591,10 +15602,13 @@ export class Fp3dEditor extends LitElement {
         background: linear-gradient(90deg, rgba(55, 224, 255, 0.35), transparent);
       }
       .fp3d-side {
-        border-left: 1px solid var(--fp3d-line);
-        background: var(--fp3d-chrome-solid);
+        border-left: 1px solid rgba(0, 0, 0, 0.08);
+        background: rgba(247, 248, 250, 0.92);
+        -webkit-backdrop-filter: saturate(180%) blur(32px);
+        backdrop-filter: saturate(180%) blur(32px);
+        box-shadow: -8px 0 32px rgba(0, 0, 0, 0.08);
         overflow-y: auto;
-        padding: 12px 14px 24px;
+        padding: 14px 16px 24px;
         display: flex;
         flex-direction: column;
         gap: 18px;
@@ -16764,6 +16778,16 @@ export class Fp3dEditor extends LitElement {
       .fp3d-narrow .fp3d-settings-word {
         display: none;
       }
+      @keyframes fp3d-dialog-in {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 10px, 0) scale(0.97);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
+        }
+      }
       .fp3d-dialog-veil {
         position: fixed;
         inset: 0;
@@ -16771,18 +16795,24 @@ export class Fp3dEditor extends LitElement {
         display: grid;
         place-items: center;
         padding: 16px;
-        background: rgba(2, 6, 14, 0.55);
+        background: rgba(15, 23, 42, 0.22);
+        -webkit-backdrop-filter: blur(4px);
+        backdrop-filter: blur(4px);
       }
       .fp3d-dialog {
         width: min(640px, 100%);
         max-height: calc(100% - 16px);
         overflow: auto;
-        padding: 14px 18px 18px;
-        border-radius: 18px;
-        border: 1px solid var(--fp3d-accent, #22d3ee);
-        background: var(--fp3d-panel, #0d1628);
-        box-shadow: 0 0 40px rgba(34, 211, 238, 0.2);
+        padding: 18px 22px 22px;
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.88);
+        background: rgba(246, 247, 249, 0.88);
+        -webkit-backdrop-filter: saturate(180%) blur(36px);
+        backdrop-filter: saturate(180%) blur(36px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 22px 60px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.05);
+        color: var(--fp3d-text);
         outline: none;
+        animation: fp3d-dialog-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
       }
       .fp3d-dialog-head {
         display: flex;
@@ -16876,23 +16906,28 @@ export class Fp3dEditor extends LitElement {
         color: var(--fp3d-soft);
       }
       .fp3d-set-item {
-        padding: 6px 10px;
+        padding: 7px 12px;
         border: 1px solid transparent;
-        border-radius: 8px;
+        border-radius: 10px;
         background: none;
-        color: var(--fp3d-text);
+        color: var(--fp3d-muted);
         font: inherit;
-        font-size: 14px;
+        font-size: 13.5px;
+        font-weight: 500;
         text-align: left;
         cursor: pointer;
+        transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
       }
       .fp3d-set-item:hover {
-        background: rgba(55, 224, 255, 0.08);
+        background: rgba(255, 255, 255, 0.55);
+        color: var(--fp3d-text);
       }
       .fp3d-set-item[aria-current="true"] {
-        background: rgba(55, 224, 255, 0.14);
-        border-color: var(--fp3d-accent);
+        background: rgba(255, 255, 255, 0.92);
+        border-color: rgba(255, 255, 255, 0.96);
+        color: var(--fp3d-text);
         font-weight: 600;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07), inset 0 1px 0 #fff;
       }
       .fp3d-set-main {
         min-width: 0;
@@ -16902,7 +16937,8 @@ export class Fp3dEditor extends LitElement {
       h3.fp3d-set-title {
         margin: 0 0 12px;
         font-size: 18px;
-        letter-spacing: 0;
+        font-weight: 600;
+        letter-spacing: -0.02em;
         text-transform: none;
         color: var(--fp3d-text);
       }
@@ -16910,8 +16946,8 @@ export class Fp3dEditor extends LitElement {
         display: none;
         padding: 10px 12px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
-        background: #0a1324;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        background: rgba(255, 255, 255, 0.72);
         color: var(--fp3d-text);
         font: inherit;
       }

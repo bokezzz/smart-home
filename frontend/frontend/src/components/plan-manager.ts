@@ -249,9 +249,9 @@ export class Fp3dPlanManager extends LitElement {
         font: inherit;
         font-size: 14px;
         color: var(--fp3d-text);
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid var(--fp3d-line);
-        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 10px;
         padding: 7px 9px;
         min-width: 0;
       }

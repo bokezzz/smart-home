@@ -120,6 +120,7 @@ export class Floorplan3dPanel extends LitElement {
     _solo: { state: true },
     _navWrap: { state: true },
     _optsOpen: { state: true },
+    _roomsOpen: { state: true },
     _pinHover: { state: true },
     _accent: { state: true },
     _weather: { state: true },
@@ -218,6 +219,8 @@ export class Floorplan3dPanel extends LitElement {
   private declare _navWrap: boolean;
   /** Phones: the view options (quality, look, markers, FPS) folded behind ⚙ (#131). */
   private declare _optsOpen: boolean;
+  /** 右侧液态玻璃“楼层与房间”导航侧边板开关 */
+  private declare _roomsOpen: boolean;
   /** The pointer is on 📌: the 3D view marks the point it turns about, the middle of a saved start view (#733). */
   private declare _pinHover: boolean;
   /** Accent colour of the user's choice ("#rrggbb"), null for the stock cyan; remembered on this device. */
@@ -310,6 +313,7 @@ export class Floorplan3dPanel extends LitElement {
     this._phoneAsk = prefs.get("phone") === null && deviceClass(navigator.userAgent, Math.min(screen.width, screen.height), navigator.maxTouchPoints) === "phone";
     this._navWrap = prefs.get("nav_wrap") === "1";
     this._optsOpen = false;
+    this._roomsOpen = false;
     this._pinHover = false;
     this._weather = prefs.get("weather") !== "0";
     this._director = directorOnHere();
@@ -878,221 +882,270 @@ export class Floorplan3dPanel extends LitElement {
             : nothing}
           ${this.isAdmin
             ? html`<div class="fp3d-seg" role="tablist">
-                <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
-                <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
+                <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>全屋控家</button>
+                <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>空间布局</button>
               </div>`
             : nothing}
           <span class="fp3d-grow"></span>
           ${this._mode === "view" && b?.floors.some((f) => f.rooms.length)
             ? html`<button
+                  class="fp3d-chip fp3d-rooms-trigger"
+                  aria-expanded=${this._roomsOpen}
+                  aria-pressed=${this._roomsOpen}
+                  title="打开楼层与房间导航侧边板"
+                  @click=${() => {
+                    this._roomsOpen = !this._roomsOpen;
+                    if (this._roomsOpen) this._optsOpen = false;
+                  }}
+                >
+                  ⊞ 房间导航
+                </button>
+                <button
                   class="fp3d-opts-btn"
                   aria-expanded=${this._optsOpen}
                   title=${this.t("view_options")}
                   aria-label=${this.t("view_options")}
-                  @click=${() => (this._optsOpen = !this._optsOpen)}
+                  @click=${() => {
+                    this._optsOpen = !this._optsOpen;
+                    if (this._optsOpen) this._roomsOpen = false;
+                  }}
                 >
                   ⚙
-                </button>
-                <div class="fp3d-view-opts ${this._optsOpen ? "fp3d-opts-open" : ""}">
-                <button class="fp3d-chip" aria-pressed=${this._phone} title=${this.t("now_setting_hint")} @click=${() => this.setPhone(!this._phone)}>📱 ${this.t("now_setting")}</button>
-                <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("quality")}>
-                ${(["auto", "low", "high"] as Quality[]).map(
-                  (q) => html`<button aria-pressed=${this._quality === q} @click=${() => this.setQuality(q)}>${this.t(`quality_${q}`)}</button>`,
-                )}
-              </div>
-              <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("style")}>
-                <label class="fp3d-style-pick" title=${this.t("style")}>
-                  <span aria-hidden="true">🎨</span>
-                  <select
-                    aria-label=${this.t("style")}
-                    @change=${(e: Event) => {
-                      this._theme = (e.target as HTMLSelectElement).value;
-                      prefs.set("theme", this._theme);
-                    }}
-                  >
-                    ${styleOptions((k) => this.t(k), this._theme, { auto: true, house: true })}
-                  </select>
-                </label>
-                <label class="fp3d-style-pick" title=${this.t("zoom_style_hint")}>
-                  <span aria-hidden="true">🔍</span>
-                  <select
-                    aria-label=${this.t("zoom_style")}
-                    @change=${(e: Event) => {
-                      this._zoomStyle = (e.target as HTMLSelectElement).value;
-                      prefs.set("zoom_style", this._zoomStyle);
-                    }}
-                  >
-                    <option value="" ?selected=${!this._zoomStyle}>${this.t("zoom_style_off")}</option>
-                    ${styleOptions((k) => this.t(k), this._zoomStyle, {})}
-                  </select>
-                </label>
-                ${this._zoomStyle
-                  ? html`<label class="fp3d-style-pick fp3d-zoom-late" title=${this.t("zoom_late_hint")}>
-                      <span>${this.t("zoom_late_early")}</span>
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        step="5"
-                        aria-label=${this.t("zoom_late_hint")}
-                        .value=${String(this._zoomLate)}
-                        @input=${(e: Event) => {
-                          this._zoomLate = Number((e.target as HTMLInputElement).value);
-                          prefs.set("zoom_late", String(this._zoomLate));
-                        }}
-                      />
-                      <span>${this.t("zoom_late_late")}</span>
-                    </label>
-                    <label class="fp3d-style-pick" title=${this.t("zoom_scope_hint")}>
-                      <select
-                        aria-label=${this.t("zoom_scope_hint")}
-                        @change=${(e: Event) => {
-                          this._zoomScope = (e.target as HTMLSelectElement).value;
-                          prefs.set("zoom_scope", this._zoomScope);
-                        }}
-                      >
-                        <option value="all" ?selected=${this._zoomScope !== "room"}>${this.t("zoom_scope_all")}</option>
-                        <option value="room" ?selected=${this._zoomScope === "room"}>${this.t("zoom_scope_room")}</option>
-                      </select>
-                    </label>`
-                  : nothing}
-                <label class="fp3d-accent-pick" title=${this.t("accent_hint")}>
-                  <input
-                    type="color"
-                    .value=${this._accent ?? "#c87643"}
-                    aria-label=${this.t("accent")}
-                    @input=${(e: Event) => {
-                      this._accent = (e.target as HTMLInputElement).value;
-                      prefs.set("accent", this._accent);
-                    }}
-                  />
-                  ${this._accent
-                    ? html`<button
-                        class="fp3d-accent-reset"
-                        title=${this.t("accent_reset")}
-                        aria-label=${this.t("accent_reset")}
-                        @click=${() => {
-                          this._accent = null;
-                          prefs.set("accent", "");
-                        }}
-                      >
-                        ↺
-                      </button>`
-                    : nothing}
-                </label>
-              </div>
-              <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("clock")} title=${this.t("clock")}>
-                <span class="fp3d-seg-label" aria-hidden="true">🕐</span>
-                ${(["off", "tl", "tr", "bl", "br"] as ClockPos[]).map(
-                  (p) =>
-                    html`<button aria-pressed=${this._clock === p} title=${this.t(`clock_${p}`)} aria-label=${this.t(`clock_${p}`)} @click=${() => {
-                      this._clock = p;
-                      prefs.set("clock", p);
-                    }}>
-                      ${p === "off" ? this.t("clock_off") : CLOCK_ARROW[p]}
-                    </button>`,
-                )}
-              </div>
-              <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("markers")}>
-                ${(["none", "room", "important", "all"] as MarkerMode[]).map(
-                  (m) =>
-                    html`<button
-                      aria-pressed=${this._markers === m}
-                      title=${this.t("markers")}
-                      @click=${() => {
-                        this._markers = m;
-                        prefs.set("markers", m);
-                      }}
-                    >
-                      ${this.t(`markers_${m}`)}
-                    </button>`,
-                )}
-              </div>
-              <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("pin_size")} title=${this.t("pin_size")}>
-                ${(["small", "normal", "large"] as const).map(
-                  (k) =>
-                    html`<button
-                      aria-pressed=${this._pinSize === k}
-                      @click=${() => {
-                        this._pinSize = k;
-                        prefs.set("pinSize", k);
-                      }}
-                    >
-                      ${this.t(`pin_size_${k}`)}
-                    </button>`,
-                )}
-              </div>
-              <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("controls_side")} title=${this.t("controls_side")}>
-                ${([false, true] as const).map(
-                  (right) =>
-                    html`<button
-                      aria-pressed=${this._controlsRight === right}
-                      title=${this.t(right ? "controls_right" : "controls_left")}
-                      aria-label=${this.t(right ? "controls_right" : "controls_left")}
-                      @click=${() => {
-                        this._controlsRight = right;
-                        prefs.set("controls", right ? "right" : "left");
-                      }}
-                    >
-                      ${right ? "◨" : "◧"}
-                    </button>`,
-                )}
-                ${this.isAdmin
-                  ? html`<button
-                        title=${`${this.t("start_view")}: ${this.t("start_view_set")}`}
-                        aria-label=${this.t("start_view_set")}
-                        @click=${() => this.rememberStartView()}
-                        @mouseenter=${() => (this._pinHover = true)}
-                        @mouseleave=${() => (this._pinHover = false)}
-                        @focus=${() => (this._pinHover = true)}
-                        @blur=${() => (this._pinHover = false)}
-                      >
-                        📌
-                      </button>
-                      ${this.data.building?.settings.start_view
-                        ? html`<button title=${`${this.t("start_view")}: ${this.t("start_view_reset")}`} aria-label=${this.t("start_view_reset")} @click=${() => this.rememberStartView(true)}>📌✕</button>`
-                        : nothing}`
-                  : nothing}
-                <button
-                  aria-pressed=${this._keepView}
-                  title=${`${this.t("keep_view")}: ${this.t("keep_view_hint")}`}
-                  aria-label=${this.t("keep_view")}
-                  @click=${() => {
-                    this._keepView = !this._keepView;
-                    prefs.set("keep_view", this._keepView ? "1" : "0");
-                  }}
-                >
-                  ⌖
-                </button>
-                <button
-                  aria-pressed=${this._angleLock}
-                  title=${`${this.t("angle_lock")}: ${this.t("angle_lock_hint")}`}
-                  aria-label=${this.t("angle_lock")}
-                  @click=${() => {
-                    this._angleLock = !this._angleLock;
-                    prefs.set("angle_lock", this._angleLock ? "1" : "0");
-                  }}
-                >
-                  🔒
-                </button>
-                <button
-                  aria-pressed=${this._stats}
-                  title=${this.t("fps_title")}
-                  @click=${() => {
-                    this._stats = !this._stats;
-                    prefs.set("stats", this._stats ? "1" : "0");
-                  }}
-                >
-                  ${this.t("fps")}
-                </button>
-              </div>
-              </div>`
+                </button>`
             : nothing}
           ${this._mode === "editor" && saveState !== "idle"
             ? html`<span class="fp3d-save fp3d-save-${saveState}">${this.t(saveState === "saving" ? "saving" : saveState === "saved" ? "saved" : "save_error")}</span>`
             : nothing}
           <span class="fp3d-version" title=${this.t("version_hint", { backend: this.data.backendVersion ?? "?" })}>v${this.data.frontendVersion}</span>
         </header>`}
+        ${!(this._clean || this.phoneOn) && this._mode === "view" && b?.floors.some((f) => f.rooms.length)
+          ? html`<div class="fp3d-opts-backdrop ${this._optsOpen ? "fp3d-opts-open" : ""}" @click=${() => (this._optsOpen = false)}></div>
+              <aside class="fp3d-view-opts ${this._optsOpen ? "fp3d-opts-open" : ""}" aria-label=${this.t("view_options")} aria-hidden=${!this._optsOpen}>
+                <div class="fp3d-side-head">
+                  <b>视图与控制</b>
+                  <button class="fp3d-side-close" aria-label="关闭" @click=${() => (this._optsOpen = false)}>✕</button>
+                </div>
+                <div class="fp3d-side-body">
+                  <section class="fp3d-side-sec">
+                    <h4>显示与画质</h4>
+                    <div class="fp3d-side-row">
+                      <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("quality")}>
+                        ${(["auto", "low", "high"] as Quality[]).map(
+                          (q) => html`<button aria-pressed=${this._quality === q} @click=${() => this.setQuality(q)}>${this.t(`quality_${q}`)}</button>`,
+                        )}
+                      </div>
+                    </div>
+                    <div class="fp3d-side-row">
+                      <button class="fp3d-chip" aria-pressed=${this._phone} title=${this.t("now_setting_hint")} @click=${() => this.setPhone(!this._phone)}>📱 ${this.t("now_setting")}</button>
+                      <button
+                        class="fp3d-chip"
+                        aria-pressed=${this._stats}
+                        title=${this.t("fps_title")}
+                        @click=${() => {
+                          this._stats = !this._stats;
+                          prefs.set("stats", this._stats ? "1" : "0");
+                        }}
+                      >
+                        ${this.t("fps")}
+                      </button>
+                    </div>
+                  </section>
+
+                  <section class="fp3d-side-sec">
+                    <h4>外观与风格</h4>
+                    <label class="fp3d-side-field" title=${this.t("style")}>
+                      <span>3D 风格</span>
+                      <select
+                        aria-label=${this.t("style")}
+                        @change=${(e: Event) => {
+                          this._theme = (e.target as HTMLSelectElement).value;
+                          prefs.set("theme", this._theme);
+                        }}
+                      >
+                        ${styleOptions((k) => this.t(k), this._theme, { auto: true, house: true })}
+                      </select>
+                    </label>
+                    <label class="fp3d-side-field" title=${this.t("zoom_style_hint")}>
+                      <span>拉近时风格</span>
+                      <select
+                        aria-label=${this.t("zoom_style")}
+                        @change=${(e: Event) => {
+                          this._zoomStyle = (e.target as HTMLSelectElement).value;
+                          prefs.set("zoom_style", this._zoomStyle);
+                        }}
+                      >
+                        <option value="" ?selected=${!this._zoomStyle}>${this.t("zoom_style_off")}</option>
+                        ${styleOptions((k) => this.t(k), this._zoomStyle, {})}
+                      </select>
+                    </label>
+                    ${this._zoomStyle
+                      ? html`<label class="fp3d-side-field" title=${this.t("zoom_late_hint")}>
+                          <span>切换距离 (${this.t("zoom_late_early")} ↔ ${this.t("zoom_late_late")})</span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="5"
+                            aria-label=${this.t("zoom_late_hint")}
+                            .value=${String(this._zoomLate)}
+                            @input=${(e: Event) => {
+                              this._zoomLate = Number((e.target as HTMLInputElement).value);
+                              prefs.set("zoom_late", String(this._zoomLate));
+                            }}
+                          />
+                        </label>
+                        <label class="fp3d-side-field" title=${this.t("zoom_scope_hint")}>
+                          <span>作用范围</span>
+                          <select
+                            aria-label=${this.t("zoom_scope_hint")}
+                            @change=${(e: Event) => {
+                              this._zoomScope = (e.target as HTMLSelectElement).value;
+                              prefs.set("zoom_scope", this._zoomScope);
+                            }}
+                          >
+                            <option value="all" ?selected=${this._zoomScope !== "room"}>${this.t("zoom_scope_all")}</option>
+                            <option value="room" ?selected=${this._zoomScope === "room"}>${this.t("zoom_scope_room")}</option>
+                          </select>
+                        </label>`
+                      : nothing}
+                    <div class="fp3d-side-row fp3d-side-between">
+                      <span class="fp3d-side-label">强调色</span>
+                      <label class="fp3d-accent-pick" title=${this.t("accent_hint")}>
+                        <input
+                          type="color"
+                          .value=${this._accent ?? "#1d1d1f"}
+                          aria-label=${this.t("accent")}
+                          @input=${(e: Event) => {
+                            this._accent = (e.target as HTMLInputElement).value;
+                            prefs.set("accent", this._accent);
+                          }}
+                        />
+                        ${this._accent
+                          ? html`<button
+                              class="fp3d-accent-reset"
+                              title=${this.t("accent_reset")}
+                              aria-label=${this.t("accent_reset")}
+                              @click=${() => {
+                                this._accent = null;
+                                prefs.set("accent", "");
+                              }}
+                            >
+                              ↺
+                            </button>`
+                          : nothing}
+                      </label>
+                    </div>
+                  </section>
+
+                  <section class="fp3d-side-sec">
+                    <h4>标记与时钟</h4>
+                    <div class="fp3d-side-sub">时钟位置</div>
+                    <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("clock")} title=${this.t("clock")}>
+                      ${(["off", "tl", "tr", "bl", "br"] as ClockPos[]).map(
+                        (p) =>
+                          html`<button aria-pressed=${this._clock === p} title=${this.t(`clock_${p}`)} aria-label=${this.t(`clock_${p}`)} @click=${() => {
+                            this._clock = p;
+                            prefs.set("clock", p);
+                          }}>
+                            ${p === "off" ? this.t("clock_off") : CLOCK_ARROW[p]}
+                          </button>`,
+                      )}
+                    </div>
+                    <div class="fp3d-side-sub">设备标记</div>
+                    <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("markers")}>
+                      ${(["none", "room", "important", "all"] as MarkerMode[]).map(
+                        (m) =>
+                          html`<button
+                            aria-pressed=${this._markers === m}
+                            title=${this.t("markers")}
+                            @click=${() => {
+                              this._markers = m;
+                              prefs.set("markers", m);
+                            }}
+                          >
+                            ${this.t(`markers_${m}`)}
+                          </button>`,
+                      )}
+                    </div>
+                    <div class="fp3d-side-sub">图标尺寸</div>
+                    <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("pin_size")} title=${this.t("pin_size")}>
+                      ${(["small", "normal", "large"] as const).map(
+                        (k) =>
+                          html`<button
+                            aria-pressed=${this._pinSize === k}
+                            @click=${() => {
+                              this._pinSize = k;
+                              prefs.set("pinSize", k);
+                            }}
+                          >
+                            ${this.t(`pin_size_${k}`)}
+                          </button>`,
+                      )}
+                    </div>
+                  </section>
+
+                  <section class="fp3d-side-sec">
+                    <h4>视角与布局</h4>
+                    <div class="fp3d-side-row">
+                      <div class="fp3d-seg fp3d-quality" role="group" aria-label=${this.t("controls_side")} title=${this.t("controls_side")}>
+                        ${([false, true] as const).map(
+                          (right) =>
+                            html`<button
+                              aria-pressed=${this._controlsRight === right}
+                              title=${this.t(right ? "controls_right" : "controls_left")}
+                              aria-label=${this.t(right ? "controls_right" : "controls_left")}
+                              @click=${() => {
+                                this._controlsRight = right;
+                                prefs.set("controls", right ? "right" : "left");
+                              }}
+                            >
+                              ${right ? "◨" : "◧"}
+                            </button>`,
+                        )}
+                        ${this.isAdmin
+                          ? html`<button
+                                title=${`${this.t("start_view")}: ${this.t("start_view_set")}`}
+                                aria-label=${this.t("start_view_set")}
+                                @click=${() => this.rememberStartView()}
+                                @mouseenter=${() => (this._pinHover = true)}
+                                @mouseleave=${() => (this._pinHover = false)}
+                                @focus=${() => (this._pinHover = true)}
+                                @blur=${() => (this._pinHover = false)}
+                              >
+                                📌
+                              </button>
+                              ${this.data.building?.settings.start_view
+                                ? html`<button title=${`${this.t("start_view")}: ${this.t("start_view_reset")}`} aria-label=${this.t("start_view_reset")} @click=${() => this.rememberStartView(true)}>📌✕</button>`
+                                : nothing}`
+                          : nothing}
+                        <button
+                          aria-pressed=${this._keepView}
+                          title=${`${this.t("keep_view")}: ${this.t("keep_view_hint")}`}
+                          aria-label=${this.t("keep_view")}
+                          @click=${() => {
+                            this._keepView = !this._keepView;
+                            prefs.set("keep_view", this._keepView ? "1" : "0");
+                          }}
+                        >
+                          ⌖
+                        </button>
+                        <button
+                          aria-pressed=${this._angleLock}
+                          title=${`${this.t("angle_lock")}: ${this.t("angle_lock_hint")}`}
+                          aria-label=${this.t("angle_lock")}
+                          @click=${() => {
+                            this._angleLock = !this._angleLock;
+                            prefs.set("angle_lock", this._angleLock ? "1" : "0");
+                          }}
+                        >
+                          🔒
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </aside>`
+          : nothing}
         ${this._clean && this._mode === "view" ? nothing : this.renderNotices()}
         ${this.data.error && !b ? html`<p class="fp3d-message">${this.t("load_error")}: ${this.data.error}</p>` : nothing}
         ${!b && !this.data.error ? html`<p class="fp3d-message">${this.t("loading")}</p>` : nothing}
@@ -1280,65 +1333,76 @@ export class Floorplan3dPanel extends LitElement {
     // with the room bar the rooms live at the bottom: the top keeps only the floors (nothing at all with one floor)
     const roomChips = barMode === "off";
     return html`
-      ${this._clean || this.phoneOn || (!roomChips && b.floors.length < 2) ? nothing : html`<nav class="fp3d-nav ${this._navWrap ? "fp3d-nav-wrap" : ""}" @wheel=${this.onNavWheel}>
-        ${b.floors.length > 1
-          ? html`<button class="fp3d-chip" aria-pressed=${this._floorId === null} @click=${() => {
-                this._floorId = null;
-                this._roomId = null;
-              }}>
-                ${this.t("all_floors")}
-              </button>
-              ${[...b.floors].reverse().map(
-                (f) => html`<button
-                  class="fp3d-chip"
-                  aria-pressed=${f.id === this._floorId}
-                  @click=${() => {
-                    this._floorId = f.id;
-                    this._roomId = null;
-                  }}
-                >
-                  ${f.name}
-                </button>`,
-              )}
-              ${roomChips ? html`<span class="fp3d-sep"></span>` : nothing}`
-          : nothing}
-        ${(roomChips ? roomFloors : []).flatMap((f) => [
-          // in the house view the rooms of every floor follow a small floor label; a room without a name has
-          // no button (an empty chip would only take space, #370)
-          roomFloors.length > 1 && zonesOf(f).some((r) => r.name.trim()) ? html`<span class="fp3d-nav-floor">${f.name}</span>` : nothing,
-          // the rooms, then the outdoor areas acting as rooms (garden, terrace – #100)
-          // several areas of one garden (front and back lawn with the same area and name) share one chip
-          ...zonesOf(f)
-            .filter((r, i, all) => r.name.trim() && !(r.outdoor && all.findIndex((x) => x.outdoor && x.area_id === r.area_id && x.name === r.name) < i))
-            .map(
-            (r) => html`<button
-              class="fp3d-chip fp3d-room-chip"
-              aria-pressed=${r.id === this._roomId}
-              @click=${() => {
-                if (b.floors.length > 1) this._floorId = f.id;
-                this._roomId = r.id === this._roomId ? null : r.id;
-              }}
-            >
-              ${r.name}
-            </button>`,
-          ),
-        ])}
-        <button
-          class="fp3d-chip fp3d-nav-toggle"
-          title=${this.t(this._navWrap ? "nav_row" : "nav_wrap")}
-          aria-label=${this.t(this._navWrap ? "nav_row" : "nav_wrap")}
-          aria-pressed=${this._navWrap}
-          @click=${() => {
-            this._navWrap = !this._navWrap;
-            prefs.set("nav_wrap", this._navWrap ? "1" : "0");
-          }}
-        >
-          ${this._navWrap ? "\u2194" : "\u2261"}
-        </button>
-      </nav>`}
+      ${this._clean || this.phoneOn || (!roomChips && b.floors.length < 2)
+        ? nothing
+        : html`<div class="fp3d-opts-backdrop ${this._roomsOpen ? "fp3d-opts-open" : ""}" @click=${() => (this._roomsOpen = false)}></div>
+          <aside class="fp3d-room-drawer ${this._roomsOpen ? "fp3d-drawer-open" : ""}" aria-label="楼层与房间导航" aria-hidden=${!this._roomsOpen}>
+            <div class="fp3d-side-head">
+              <b>楼层与房间</b>
+              <button class="fp3d-side-close" aria-label="关闭" @click=${() => (this._roomsOpen = false)}>✕</button>
+            </div>
+            <div class="fp3d-side-body">
+              ${b.floors.length > 1
+                ? html`<section class="fp3d-side-sec">
+                    <h4>楼层切换</h4>
+                    <div class="fp3d-seg fp3d-floor-seg" role="group" aria-label="楼层切换">
+                      <button
+                        aria-pressed=${this._floorId === null}
+                        @click=${() => {
+                          this._floorId = null;
+                          this._roomId = null;
+                        }}
+                      >
+                        ${this.t("all_floors")}
+                      </button>
+                      ${[...b.floors].reverse().map(
+                        (f) => html`<button
+                          aria-pressed=${f.id === this._floorId}
+                          @click=${() => {
+                            this._floorId = f.id;
+                            this._roomId = null;
+                          }}
+                        >
+                          ${f.name}
+                        </button>`,
+                      )}
+                    </div>
+                  </section>`
+                : nothing}
+              ${(roomChips ? roomFloors : []).map((f) => {
+                const rooms = zonesOf(f).filter(
+                  (r, i, all) => r.name.trim() && !(r.outdoor && all.findIndex((x) => x.outdoor && x.area_id === r.area_id && x.name === r.name) < i),
+                );
+                if (!rooms.length) return nothing;
+                return html`<section class="fp3d-side-sec">
+                  <h4>${f.name}</h4>
+                  <div class="fp3d-room-grid">
+                    ${rooms.map(
+                      (r) => html`<button
+                        class="fp3d-room-tile"
+                        aria-pressed=${r.id === this._roomId}
+                        @click=${() => {
+                          if (b.floors.length > 1) this._floorId = f.id;
+                          this._roomId = r.id === this._roomId ? null : r.id;
+                          this._roomsOpen = false;
+                        }}
+                      >
+                        ${r.name}
+                      </button>`,
+                    )}
+                  </div>
+                </section>`;
+              })}
+            </div>
+          </aside>`}
       <div class="fp3d-stage-wrap ${this._roomId ? "fp3d-room-open" : ""} ${this._controlsRight ? "fp3d-side-right" : ""} ${tt ? "fp3d-tt" : ""} ${roomBar ? "fp3d-has-bar" : ""} ${now ? `fp3d-phone fp3d-now-${this._nowMode}` : ""}">
         <fp3d-view3d
           class="fp3d-body"
+          .walkable=${false}
+          .showEnergy=${false}
+          .sunFx=${false}
+          .petsOn=${false}
+          .ghostOn=${false}
           @walk-change=${(e: CustomEvent<{ walking: boolean }>) => (this._walking = e.detail.walking)}
           .pivotMark=${this._pinHover}
           .hass=${this.tt.hass(this.hass)}
@@ -1464,7 +1528,7 @@ export class Floorplan3dPanel extends LitElement {
             ></fp3d-room-bar>`
           : nothing}
         ${this.tt.session ? html`<fp3d-time-bar .session=${this.tt.session}></fp3d-time-bar>` : nothing}
-        ${this._clean || (now && !this._showOpen) ? nothing : html`<div class="fp3d-overlay">
+        ${true || this._clean || (now && !this._showOpen) ? nothing : html`<div class="fp3d-overlay">
           <div class="fp3d-show-wrap">
             <button class="fp3d-chip" aria-haspopup="true" aria-expanded=${this._showOpen} @click=${() => (this._showOpen = !this._showOpen)}>${this.t("show_menu")} <span class="fp3d-caret">▾</span></button>
             ${this._showOpen
@@ -1795,33 +1859,266 @@ export class Floorplan3dPanel extends LitElement {
         font-size: 12.5px;
         color: var(--fp3d-muted);
       }
-      /* the view options (quality, look, symbols, side) fold behind ⚙ on every screen: a tidy header */
+      /* 右侧液态玻璃侧边控制面板（悬浮滑出，不挤压 3D 视口） */
       .fp3d-opts-btn {
         display: grid;
         place-items: center;
         order: 3;
         width: 36px;
         height: 36px;
-        border: 1px solid var(--fp3d-line);
-        border-radius: 10px;
-        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.56);
+        -webkit-backdrop-filter: saturate(180%) blur(18px);
+        backdrop-filter: saturate(180%) blur(18px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 10px rgba(0, 0, 0, 0.06);
         color: var(--fp3d-text);
-        font-size: 17px;
+        font-size: 16px;
         cursor: pointer;
+        transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, box-shadow 180ms ease;
+      }
+      .fp3d-opts-btn:hover {
+        background: rgba(255, 255, 255, 0.82);
       }
       .fp3d-opts-btn[aria-expanded="true"] {
-        color: var(--fp3d-accent);
-        border-color: var(--fp3d-accent);
+        background: rgba(255, 255, 255, 0.94);
+        transform: rotate(45deg);
+        box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(0, 0, 0, 0.1);
+      }
+      .fp3d-opts-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 55;
+        background: rgba(15, 23, 42, 0.06);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 240ms ease;
+      }
+      .fp3d-opts-backdrop.fp3d-opts-open {
+        opacity: 1;
+        pointer-events: auto;
       }
       .fp3d-view-opts {
-        display: none;
+        position: fixed;
+        top: 66px;
+        right: 14px;
+        bottom: 14px;
+        z-index: 60;
+        width: min(328px, calc(100vw - 28px));
+        display: flex;
+        flex-direction: column;
+        border-radius: 22px;
+        background: rgba(255, 255, 255, 0.62);
+        -webkit-backdrop-filter: saturate(180%) blur(24px);
+        backdrop-filter: saturate(180%) blur(24px);
+        border: 1px solid rgba(255, 255, 255, 0.78);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 16px 44px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+        color: var(--fp3d-text);
+        overflow: hidden;
+        opacity: 0;
+        pointer-events: none;
+        transform: translate3d(28px, 0, 0) scale(0.97);
+        transform-origin: top right;
+        transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
       }
       .fp3d-view-opts.fp3d-opts-open {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+      .fp3d-side-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 15px 16px 12px 18px;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+      }
+      .fp3d-side-head b {
+        font-family: var(--fp3d-title-font);
+        font-size: 15.5px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .fp3d-side-close {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        background: rgba(255, 255, 255, 0.55);
+        color: var(--fp3d-text);
+        font-size: 13px;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        transition: background-color 160ms ease, transform 140ms ease;
+      }
+      .fp3d-side-close:hover {
+        background: rgba(255, 255, 255, 0.9);
+      }
+      .fp3d-side-close:active {
+        transform: scale(0.94);
+      }
+      .fp3d-side-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 4px 16px 18px;
+        display: flex;
+        flex-direction: column;
+      }
+      .fp3d-side-sec {
+        padding: 13px 0;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .fp3d-side-sec:last-child {
+        border-bottom: 0;
+      }
+      .fp3d-side-sec h4 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--fp3d-muted);
+        letter-spacing: 0.02em;
+      }
+      .fp3d-side-sub {
+        font-size: 12px;
+        color: var(--fp3d-muted);
+        margin-top: 2px;
+      }
+      .fp3d-side-row {
         display: flex;
         flex-wrap: wrap;
+        align-items: center;
         gap: 8px;
-        order: 5;
+      }
+      .fp3d-side-between {
+        justify-content: space-between;
+      }
+      .fp3d-side-label {
+        font-size: 13px;
+        color: var(--fp3d-text);
+      }
+      .fp3d-side-field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        font-size: 12px;
+        color: var(--fp3d-muted);
+      }
+      .fp3d-side-field select {
         width: 100%;
+        padding: 7px 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        background: rgba(255, 255, 255, 0.68);
+        color: var(--fp3d-text);
+        font: 500 13px var(--fp3d-font);
+        outline: none;
+        cursor: pointer;
+      }
+      .fp3d-side-field select:focus {
+        border-color: rgba(29, 29, 31, 0.4);
+        background: rgba(255, 255, 255, 0.92);
+      }
+      .fp3d-side-field input[type="range"] {
+        width: 100%;
+        accent-color: #1d1d1f;
+      }
+      .fp3d-view-opts .fp3d-seg {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .fp3d-view-opts .fp3d-seg button {
+        flex: 1;
+        padding: 5px 8px;
+        font-size: 12.5px;
+      }
+      .fp3d-rooms-trigger {
+        order: 2;
+        font-size: 13px;
+        padding: 6px 14px;
+      }
+      .fp3d-room-drawer {
+        position: fixed;
+        top: 66px;
+        right: 14px;
+        bottom: 14px;
+        z-index: 60;
+        width: min(336px, calc(100vw - 28px));
+        display: flex;
+        flex-direction: column;
+        border-radius: 22px;
+        background: rgba(255, 255, 255, 0.62);
+        -webkit-backdrop-filter: saturate(180%) blur(24px);
+        backdrop-filter: saturate(180%) blur(24px);
+        border: 1px solid rgba(255, 255, 255, 0.78);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 16px 44px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+        color: var(--fp3d-text);
+        overflow: hidden;
+        opacity: 0;
+        pointer-events: none;
+        transform: translate3d(28px, 0, 0) scale(0.97);
+        transform-origin: top right;
+        transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+      }
+      .fp3d-room-drawer.fp3d-drawer-open {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+      .fp3d-floor-seg {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .fp3d-floor-seg button {
+        flex: 1;
+        padding: 6px 8px;
+        font-size: 12.5px;
+      }
+      .fp3d-room-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .fp3d-room-tile {
+        font: 500 13px var(--fp3d-font);
+        color: var(--fp3d-text);
+        background: rgba(255, 255, 255, 0.56);
+        border: 1px solid rgba(255, 255, 255, 0.75);
+        border-radius: 12px;
+        padding: 10px 12px;
+        text-align: left;
+        cursor: pointer;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.04);
+        transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .fp3d-room-tile:hover {
+        background: rgba(255, 255, 255, 0.86);
+        box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(0, 0, 0, 0.07);
+      }
+      .fp3d-room-tile:active {
+        transform: scale(0.97);
+      }
+      .fp3d-room-tile[aria-pressed="true"] {
+        background: rgba(255, 255, 255, 0.96);
+        font-weight: 600;
+        border-color: rgba(29, 29, 31, 0.22);
+        box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(0, 0, 0, 0.1);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .fp3d-opts-btn,
+        .fp3d-opts-backdrop,
+        .fp3d-view-opts,
+        .fp3d-room-drawer,
+        .fp3d-room-tile {
+          transition: none;
+        }
       }
       /* phones: version and grow move with it */
       @media (max-width: 700px) {
