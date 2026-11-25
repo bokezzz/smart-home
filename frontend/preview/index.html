@@ -18,6 +18,7 @@
       // Mock of the Home Assistant frontend object with invented demo data.
       import { DEMO_PACK, DEMO_PICTURES, DEMO_PLANS } from "./demo-data.js";
       import { APT_AREAS, APT_BUILDING, APT_FLOORS, APT_ENTITIES, APT_STATES } from "./apartment-140.js";
+      import { EXTRA_PLANS, EXTRA_FLOORS, EXTRA_AREAS, EXTRA_ENTITIES, EXTRA_STATES } from "./sample-homes.js";
       import { DEMO_SHOP_PACKS } from "./demo-packs.js";
       import { demoHistory } from "./demo-history.js";
       import { SmartHomeAdapter, translateServiceToCommands, applyDeviceStateToHass } from "./smart-home-adapter.js";
@@ -55,7 +56,7 @@
         localStorage.setItem("neonplan3d.flows", params.has("flows") ? "1" : "0");
       } catch {}
       // 默认开启原创“温馨纸板风 (cardboard)”主题，也可通过 ?style=<id> 切换其他风格
-      const DEMO_STYLES = ["cardboard", "neon", "blueprint", "day", "focus", "synth", "cozy", "evening", "winter", "model", "pastel", "warm"];
+      const DEMO_STYLES = ["cardboard", "realistic", "neon", "blueprint", "day", "focus", "synth", "cozy", "evening", "winter", "model", "pastel", "warm"];
       try {
         const wanted = params.get("style");
         localStorage.setItem("neonplan3d.theme", DEMO_STYLES.includes(wanted) ? wanted : "cardboard");
@@ -112,12 +113,20 @@
         building.settings.start_view.radius *= Math.min(1.9, 0.85 / portrait);
       }
       let revision = 1;
-      // ?plans: further floor plans (the garden house, a holiday flat); the main plan is `building` above
+      // 默认内置三套例房：142㎡ 精装大平层（主房）+ 260㎡ 云端大平层 + 352㎡ 双层独栋别墅
       const EN_PLAN = { Gartenhaus: "Garden house", Ferienwohnung: "Holiday flat" };
       const english = params.get("lang") === "en";
-      const plans = params.has("plans") ? structuredClone(DEMO_PLANS).map((pl) => ({ ...pl, name: english ? (EN_PLAN[pl.name] ?? pl.name) : pl.name, revision: 1, created: Date.now() / 1000 })) : [];
+      const extraPlans = structuredClone(EXTRA_PLANS).map((pl, idx) => ({
+        ...pl,
+        revision: 1,
+        created: Date.now() / 1000 - (idx + 1) * 600,
+      }));
+      const demoPlans = params.has("plans")
+        ? structuredClone(DEMO_PLANS).map((pl) => ({ ...pl, name: english ? (EN_PLAN[pl.name] ?? pl.name) : pl.name, revision: 1, created: Date.now() / 1000 }))
+        : [];
+      const plans = [...extraPlans, ...demoPlans];
       const planTrash = [];
-      let mainEntry = { id: "main", name: params.has("plans") ? (english ? "House" : "Haus") : null, icon: null, site: null, created: null };
+      let mainEntry = { id: "main", name: english ? "142㎡ Apartment" : "142㎡ 精装大平层", icon: "🏠", site: null, created: null };
       let locatePlan = "main";
       const sizeOf = (b) => ({ floors: b.floors.length, rooms: b.floors.reduce((n, f) => n + f.rooms.length, 0), furniture: b.floors.reduce((n, f) => n + f.furniture.length, 0) });
       const planList = () => ({
@@ -176,12 +185,12 @@
       const hass = {
         language: params.get("lang") || "zh",
         user: { is_admin: !params.has("user"), name: "管理员" },
-        areas: APT_AREAS,
-        floors: APT_FLOORS,
-        entities: APT_ENTITIES,
+        areas: { ...APT_AREAS, ...EXTRA_AREAS },
+        floors: { ...APT_FLOORS, ...EXTRA_FLOORS },
+        entities: { ...APT_ENTITIES, ...EXTRA_ENTITIES },
         devices: {},
         config: { latitude: 31.23, longitude: 121.47 },
-        states: structuredClone(APT_STATES),
+        states: structuredClone({ ...APT_STATES, ...EXTRA_STATES }),
         connection: {
           async subscribeMessage(cb, msg) {
             listeners.set(cb, msg);
@@ -236,21 +245,42 @@
             else if (service === "turn_on" && domain === "light") {
               setOn(true);
               if (data.brightness_pct !== undefined) a.brightness = Math.round((data.brightness_pct / 100) * 255);
-              if (data.color_temp_kelvin !== undefined) Object.assign(a, { color_temp_kelvin: data.color_temp_kelvin, color_mode: "color_temp" });
-              if (data.rgb_color) Object.assign(a, { rgb_color: data.rgb_color, color_mode: "hs" });
+              if (data.color_temp_kelvin !== undefined) {
+                delete a.rgb_color;
+                Object.assign(a, { color_temp_kelvin: data.color_temp_kelvin, color_mode: "color_temp" });
+              }
+              if (data.rgb_color) Object.assign(a, { rgb_color: data.rgb_color, color_mode: "rgb" });
+            } else if (service === "turn_on") {
+              setOn(true);
+              if (domain === "fan" && data.percentage !== undefined) a.percentage = data.percentage;
+            } else if (service === "set_percentage" && domain === "fan") {
+              a.percentage = data.percentage;
+              next.state = data.percentage > 0 ? "on" : "off";
+            } else if (domain === "lock") {
+              next.state = service === "unlock" ? "unlocked" : "locked";
+            } else if (domain === "vacuum") {
+              if (service === "start") next.state = "cleaning";
+              else if (service === "pause") next.state = "paused";
+              else if (service === "return_to_base") next.state = "returning";
+              else if (service === "stop") next.state = "docked";
             } else if (service === "open_cover") {
               next.state = "open";
               a.current_position = 100;
             } else if (service === "close_cover") {
               next.state = "closed";
               a.current_position = 0;
+            } else if (service === "stop_cover") {
+              next.state = (a.current_position ?? 50) > 0 ? "open" : "closed";
             } else if (service === "set_cover_position") {
               a.current_position = data.position;
               next.state = data.position > 0 ? "open" : "closed";
             } else if (service === "set_temperature") a.temperature = data.temperature;
             else if (service === "set_hvac_mode") next.state = data.hvac_mode;
+            else if (service === "set_fan_mode") a.fan_mode = data.fan_mode;
+            else if (service === "set_swing_mode") a.swing_mode = data.swing_mode;
             else if (service === "media_play_pause") next.state = st.state === "playing" ? "paused" : "playing";
             else if (service === "volume_set") a.volume_level = data.volume_level;
+            next.last_updated = new Date().toISOString();
             states[id] = next;
           }
           current = { ...current, states };
@@ -479,7 +509,7 @@
         hass.states["weather.zuhause"].state = "rainy";
       }
       let current = hass;
-      await import("../custom_components/neonplan3d/frontend/neonplan3d.js?v=glass14");
+      await import("../custom_components/neonplan3d/frontend/neonplan3d.js?v=glass17");
       if (params.has("site")) {
         // ?site: the public online demo says what it is and where to get NeonPlan 3D
         const de = hass.language === "de";

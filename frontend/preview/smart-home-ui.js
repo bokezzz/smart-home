@@ -555,9 +555,151 @@ const STYLE_CSS = `
   gap: 12px;
   font-size: 13px;
 }
+.sh-slider-row span:first-child {
+  min-width: 56px;
+  color: #5e5e63;
+}
+.sh-slider-row span:last-child {
+  min-width: 48px;
+  text-align: right;
+  font-weight: 600;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
+}
 .sh-slider-row input[type="range"] {
   flex: 1;
   accent-color: #1d1d1f;
+  cursor: pointer;
+}
+.sh-slider-temp {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffbe6b 0%, #fff4e0 52%, #cfe4ff 100%);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.sh-slider-temp::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid rgba(29, 29, 31, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+.sh-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sh-preset-btn {
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  background: rgba(255, 255, 255, 0.72);
+  color: #5e5e63;
+  font: 500 12px/1 var(--sh-font);
+  padding: 7px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+.sh-preset-btn:hover {
+  background: rgba(255, 255, 255, 0.96);
+  color: #1d1d1f;
+  border-color: rgba(0, 0, 0, 0.16);
+}
+.sh-preset-btn:active {
+  transform: scale(0.96);
+}
+.sh-preset-btn.is-active {
+  background: #1d1d1f;
+  color: #ffffff;
+  border-color: #1d1d1f;
+  font-weight: 600;
+}
+.sh-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sh-color-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.sh-color-dot:hover {
+  transform: scale(1.1);
+}
+.sh-color-dot.is-active {
+  box-shadow: 0 0 0 2px #1d1d1f, 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+.sh-temp-dial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.03);
+}
+.sh-temp-step {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.9);
+  color: #1d1d1f;
+  font-size: 18px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+.sh-temp-step:hover { background: #ffffff; }
+.sh-temp-step:active { transform: scale(0.94); }
+.sh-temp-readout {
+  text-align: center;
+}
+.sh-temp-target {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
+}
+.sh-temp-current {
+  font-size: 12px;
+  color: #6e6e73;
+  margin-top: 2px;
+}
+.sh-sub-label {
+  font-size: 12px;
+  color: #6e6e73;
+  margin-top: 2px;
+}
+.sh-sensor-big {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.03);
+}
+.sh-sensor-val {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
 }
 .sh-dev-card:hover {
   background: rgba(255, 255, 255, 0.92);
@@ -1063,7 +1205,10 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
     if (domain === "light") {
       if (st.state === "on") {
         const pct = st.attributes?.brightness ? Math.round((st.attributes.brightness / 255) * 100) : 100;
-        return { text: `已开启 · 亮度 ${pct}%`, active: true };
+        const k = st.attributes?.color_temp_kelvin;
+        const rgb = st.attributes?.rgb_color;
+        const extra = rgb ? " · 氛围彩光" : k ? ` · ${k}K` : "";
+        return { text: `已开启 · 亮度 ${pct}%${extra}`, active: true };
       }
       return { text: "已关闭", active: false };
     }
@@ -1076,12 +1221,48 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
     }
     if (domain === "climate") {
       const on = st.state !== "off";
-      const modeMap = { cool: "制冷", heat: "制热", auto: "自动", dry: "除湿", off: "已关机" };
+      const modeMap = { cool: "制冷", heat: "制热", auto: "自动", dry: "除湿", fan_only: "送风", off: "已关机" };
+      const fanMap = { auto: "自动风", low: "低风", medium: "中风", high: "高风" };
       const temp = st.attributes?.temperature;
-      return { text: on ? `${modeMap[st.state] || "运行中"} · 设定 ${temp ?? "--"}℃` : "已关机", active: on };
+      const fan = st.attributes?.fan_mode ? ` · ${fanMap[st.attributes.fan_mode] || st.attributes.fan_mode}` : "";
+      return { text: on ? `${modeMap[st.state] || "运行中"} · 设定 ${temp ?? "--"}℃${fan}` : "已关机", active: on };
+    }
+    if (domain === "binary_sensor") {
+      const cls = st.attributes?.device_class;
+      const on = st.state === "on";
+      if (cls === "occupancy") return { text: on ? "已检测到有人" : "无人", active: on };
+      if (cls === "door") return { text: on ? "已打开" : "已关闭", active: on };
+      if (cls === "smoke") return { text: on ? "检测到烟雾告警" : "正常无烟雾", active: on };
+      return { text: on ? "已触发" : "正常", active: on };
     }
     const unit = st.attributes?.unit_of_measurement || "";
     return { text: `实时读数 · ${st.state}${unit ? " " + unit : ""}`, active: false };
+  }
+
+  const LOCATE_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`;
+
+  function locateDeviceIn3D(entityId, name) {
+    closeOverlays();
+    const run = () => {
+      const root = window.fp3dPanel?.shadowRoot || window.fp3dCard?.shadowRoot;
+      const v3d = root?.querySelector("fp3d-view3d");
+      if (v3d && typeof v3d.focusEntity === "function") {
+        v3d.focusEntity(entityId);
+        showToast(`已将 3D 视角定位至「${name}」`, "info");
+        return true;
+      }
+      return false;
+    };
+    if (run()) return;
+    // 若当前在“空间布局”页，自动切回“全屋控家”3D 视图再定位
+    const panelRoot = window.fp3dPanel?.shadowRoot;
+    const viewBtn = panelRoot?.querySelector('.fp3d-mode button:first-child, .fp3d-seg button[aria-pressed="false"]');
+    if (viewBtn) {
+      viewBtn.click();
+      setTimeout(() => run(), 160);
+    } else {
+      showToast(`请切回“全屋控家”3D 视图查看「${name}」`, "info");
+    }
   }
 
   function renderInventory() {
@@ -1089,7 +1270,7 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
     const listEl = modal.querySelector("#sh-dev-list");
     const summaryEl = modal.querySelector("#sh-inv-summary");
     const toolsEl = modal.querySelector(".sh-modal-tools");
-    const allDevices = Object.values(hass.states).filter((st) => ["light", "climate", "cover", "sensor"].includes(st.entity_id.split(".")[0]));
+    const allDevices = Object.values(hass.states).filter((st) => ["light", "climate", "cover", "sensor", "binary_sensor"].includes(st.entity_id.split(".")[0]));
     const activeCount = allDevices.filter((st) => formatStatus(st.entity_id.split(".")[0], st).active).length;
     summaryEl.innerHTML = `<span class="sh-dot sh-dot-ok"></span>共 ${allDevices.length} 台设备 · 运行中 ${activeCount} 台`;
 
@@ -1098,41 +1279,149 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
       toolsEl.style.display = "none";
       const st = hass.states[selectedDetailId];
       const domain = st.entity_id.split(".")[0];
-      const name = st.attributes?.friendly_name || st.entity_id;
+      const a = st.attributes || {};
+      const name = a.friendly_name || st.entity_id;
       const { text: statusText, active } = formatStatus(domain, st);
       const areaId = hass.entities?.[st.entity_id]?.area_id;
       const roomName = (areaId && hass.areas?.[areaId]?.name) || "全屋公共区";
       const updated = st.last_updated ? new Date(st.last_updated).toLocaleTimeString("zh-CN", { hour12: false }) : new Date().toLocaleTimeString("zh-CN", { hour12: false });
 
+      const RGB_SWATCHES = [
+        { name: "暖琥珀", rgb: [255, 196, 120] },
+        { name: "日落橙", rgb: [255, 152, 92] },
+        { name: "樱花粉", rgb: [255, 158, 184] },
+        { name: "薰衣草", rgb: [186, 156, 255] },
+        { name: "晴空蓝", rgb: [120, 194, 255] },
+        { name: "薄荷青", rgb: [110, 224, 196] },
+        { name: "森系绿", rgb: [142, 220, 148] },
+        { name: "柔鹅黄", rgb: [255, 228, 128] },
+      ];
+
       let controlHtml = "";
       if (domain === "light") {
-        const pct = st.attributes?.brightness ? Math.round((st.attributes.brightness / 255) * 100) : active ? 100 : 0;
+        const pct = typeof a.brightness === "number" ? Math.round((a.brightness / 255) * 100) : active ? 100 : 0;
+        const minK = a.min_color_temp_kelvin ?? 2700;
+        const maxK = a.max_color_temp_kelvin ?? 6500;
+        const kelvin = a.color_temp_kelvin ?? 4000;
+        const hasRgb = Array.isArray(a.supported_color_modes) && a.supported_color_modes.includes("rgb");
+        const curRgb = Array.isArray(a.rgb_color) ? a.rgb_color.join(",") : "";
         controlHtml = `<div class="sh-detail-card">
-          <h4>实时调节</h4>
+          <h4>亮度与色温调节</h4>
           <div class="sh-slider-row"><span>亮度</span><input type="range" id="sh-det-bright" min="0" max="100" value="${pct}" /><span id="sh-det-bright-val">${pct}%</span></div>
+          <div class="sh-preset-row">
+            ${[
+              { label: "夜灯 20%", v: 20 },
+              { label: "休闲 50%", v: 50 },
+              { label: "明亮 80%", v: 80 },
+              { label: "全亮 100%", v: 100 },
+            ]
+              .map((p) => `<button class="sh-preset-btn ${active && Math.abs(pct - p.v) <= 3 ? "is-active" : ""}" data-bright-preset="${p.v}">${p.label}</button>`)
+              .join("")}
+          </div>
+          <div class="sh-slider-row" style="margin-top:4px"><span>色温</span><input type="range" class="sh-slider-temp" id="sh-det-kelvin" min="${minK}" max="${maxK}" step="100" value="${kelvin}" /><span id="sh-det-kelvin-val">${kelvin}K</span></div>
+          <div class="sh-preset-row">
+            ${[
+              { label: "暖黄 2700K", v: 2700 },
+              { label: "自然 4000K", v: 4000 },
+              { label: "日光 5500K", v: 5500 },
+            ]
+              .map((p) => `<button class="sh-preset-btn ${active && !curRgb && Math.abs(kelvin - p.v) <= 200 ? "is-active" : ""}" data-kelvin-preset="${p.v}">${p.label}</button>`)
+              .join("")}
+          </div>
+          ${
+            hasRgb
+              ? `<div class="sh-sub-label" style="margin-top:4px">氛围色彩</div>
+                 <div class="sh-color-row">
+                   ${RGB_SWATCHES.map((s) => `<button class="sh-color-dot ${curRgb === s.rgb.join(",") ? "is-active" : ""}" title="${s.name}" data-rgb="${s.rgb.join(",")}" style="background:rgb(${s.rgb.join(",")})"></button>`).join("")}
+                   <button class="sh-preset-btn" id="sh-det-reset-white">还原白光</button>
+                 </div>`
+              : ""
+          }
         </div>`;
       } else if (domain === "cover") {
-        const pos = typeof st.attributes?.current_position === "number" ? st.attributes.current_position : active ? 100 : 0;
+        const pos = typeof a.current_position === "number" ? a.current_position : active ? 100 : 0;
         controlHtml = `<div class="sh-detail-card">
-          <h4>实时调节</h4>
+          <h4>开合度控制</h4>
           <div class="sh-slider-row"><span>开合度</span><input type="range" id="sh-det-pos" min="0" max="100" value="${pos}" /><span id="sh-det-pos-val">${pos}%</span></div>
+          <div class="sh-preset-row">
+            ${[
+              { label: "全开 100%", v: 100 },
+              { label: "半开 50%", v: 50 },
+              { label: "透光 25%", v: 25 },
+              { label: "全关 0%", v: 0 },
+            ]
+              .map((p) => `<button class="sh-preset-btn ${pos === p.v ? "is-active" : ""}" data-pos-preset="${p.v}">${p.label}</button>`)
+              .join("")}
+            <button class="sh-preset-btn" id="sh-det-cover-stop">暂停</button>
+          </div>
         </div>`;
       } else if (domain === "climate") {
-        const temp = st.attributes?.temperature ?? 26;
+        const temp = a.temperature ?? 26;
+        const curTemp = a.current_temperature;
+        const minT = a.min_temp ?? 16;
+        const maxT = a.max_temp ?? 30;
+        const hvacLabels = { cool: "制冷", heat: "制热", dry: "除湿", fan_only: "送风", auto: "自动", off: "关机" };
+        const fanLabels = { auto: "自动", low: "低风", medium: "中风", high: "高风" };
+        const swingLabels = { off: "关闭", vertical: "上下扫风", horizontal: "左右扫风", both: "立体扫风" };
+        const modes = a.hvac_modes || ["cool", "heat", "dry", "fan_only", "auto", "off"];
+        const fans = a.fan_modes || ["auto", "low", "medium", "high"];
+        const swings = a.swing_modes || ["off", "vertical", "horizontal", "both"];
         controlHtml = `<div class="sh-detail-card">
-          <h4>温度与模式</h4>
-          <div class="sh-slider-row"><span>目标温度</span><input type="range" id="sh-det-temp" min="16" max="30" step="1" value="${temp}" /><span id="sh-det-temp-val">${temp}℃</span></div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            ${["cool", "heat", "auto", "off"].map((m) => `<button class="sh-mini-btn" data-hvac="${m}" style="${st.state === m ? "background:#1d1d1f;color:#fff;border-color:#1d1d1f" : ""}">${{ cool: "制冷", heat: "制热", auto: "自动", off: "关机" }[m]}</button>`).join("")}
+          <h4>温度与运行控制</h4>
+          <div class="sh-temp-dial">
+            <button class="sh-temp-step" id="sh-det-temp-dec" aria-label="降低温度">−</button>
+            <div class="sh-temp-readout">
+              <div class="sh-temp-target" id="sh-det-temp-big">${temp}℃</div>
+              <div class="sh-temp-current">${curTemp != null ? `当前室温 ${curTemp}℃` : "目标设定温度"}</div>
+            </div>
+            <button class="sh-temp-step" id="sh-det-temp-inc" aria-label="升高温度">+</button>
+          </div>
+          <div class="sh-slider-row"><span>目标温度</span><input type="range" id="sh-det-temp" min="${minT}" max="${maxT}" step="1" value="${temp}" /><span id="sh-det-temp-val">${temp}℃</span></div>
+          <div class="sh-sub-label">运行模式</div>
+          <div class="sh-preset-row">
+            ${modes.map((m) => `<button class="sh-preset-btn ${st.state === m ? "is-active" : ""}" data-hvac="${m}">${hvacLabels[m] || m}</button>`).join("")}
+          </div>
+          <div class="sh-sub-label">风速调节</div>
+          <div class="sh-preset-row">
+            ${fans.map((f) => `<button class="sh-preset-btn ${(a.fan_mode || "auto") === f ? "is-active" : ""}" data-fan="${f}">${fanLabels[f] || f}</button>`).join("")}
+          </div>
+          <div class="sh-sub-label">扫风方向</div>
+          <div class="sh-preset-row">
+            ${swings.map((sw) => `<button class="sh-preset-btn ${(a.swing_mode || "off") === sw ? "is-active" : ""}" data-swing="${sw}">${swingLabels[sw] || sw}</button>`).join("")}
+          </div>
+        </div>`;
+      } else if (domain === "sensor" || domain === "binary_sensor") {
+        const unit = a.unit_of_measurement || "";
+        const valText = domain === "binary_sensor" ? statusText : `${st.state}${unit ? ` ${unit}` : ""}`;
+        controlHtml = `<div class="sh-detail-card">
+          <h4>实时监测读数</h4>
+          <div class="sh-sensor-big">
+            <span class="sh-sensor-val">${valText}</span>
+            <span style="font-size:12px;color:#6e6e73">${domain === "binary_sensor" ? "安防 / 存在状态" : "实时环境传感"}</span>
           </div>
         </div>`;
       }
 
       const canToggle = domain === "light" || domain === "cover" || domain === "climate";
+      const iconKind = domain === "binary_sensor" ? "sensor" : domain;
+      // 基于实体 ID 确定性生成差异化的 12 小时趋势曲线点
+      const seed = Array.from(st.entity_id).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+      const pts = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+        const x = 6 + i * 51;
+        const y = Math.round(16 + ((Math.sin(seed * 0.7 + i * 1.15) + 1) / 2) * 34);
+        return [x, y];
+      });
+      const polyLine = pts.map(([x, y]) => `${x},${y}`).join(" ");
+      const polyArea = `6,64 ${polyLine} ${pts[pts.length - 1][0]},64`;
+      const [lastX, lastY] = pts[pts.length - 1];
+
       listEl.innerHTML = `<div class="sh-detail-wrap">
-        <button class="sh-detail-back" id="sh-detail-back">← 返回设备清单</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <button class="sh-detail-back" id="sh-detail-back">← 返回全部设备清单</button>
+          <button class="sh-detail-back" id="sh-detail-locate" style="background:rgba(29,29,31,0.08);color:#1d1d1f">${LOCATE_SVG}3D 定位</button>
+        </div>
         <div class="sh-detail-hero">
-          <div class="sh-dev-icon" data-kind="${domain}" style="width:46px;height:46px">${KIND_ICONS[domain] || ""}</div>
+          <div class="sh-dev-icon" data-kind="${iconKind}" style="width:46px;height:46px">${KIND_ICONS[iconKind] || KIND_ICONS.sensor}</div>
           <div class="sh-dev-info">
             <div class="sh-dev-name" style="font-size:16px">${name}</div>
             <div class="sh-dev-status"><span class="sh-dot ${active ? "sh-dot-ok" : "sh-dot-warn"}"></span>${statusText}</div>
@@ -1143,7 +1432,7 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
         <div class="sh-detail-card">
           <h4>设备详细信息</h4>
           <div class="sh-meta-row"><span>所属房间</span><span>${roomName}</span></div>
-          <div class="sh-meta-row"><span>设备类别</span><span>${KIND_LABELS[domain] || domain}</span></div>
+          <div class="sh-meta-row"><span>设备类别</span><span>${KIND_LABELS[iconKind] || domain}</span></div>
           <div class="sh-meta-row"><span>设备标识</span><span style="font-family:monospace;font-size:12px">${st.entity_id}</span></div>
           <div class="sh-meta-row"><span>通信状态</span><span><span class="sh-dot sh-dot-ok" style="margin-right:6px"></span>在线</span></div>
           <div class="sh-meta-row"><span>最近更新</span><span>${updated}</span></div>
@@ -1155,9 +1444,9 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
               <defs><linearGradient id="shDetGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1d1d1f" stop-opacity="0.16"/><stop offset="100%" stop-color="#1d1d1f" stop-opacity="0"/></linearGradient></defs>
               <line x1="0" y1="20" x2="320" y2="20" stroke="rgba(0,0,0,0.06)" stroke-dasharray="3 3"/>
               <line x1="0" y1="44" x2="320" y2="44" stroke="rgba(0,0,0,0.06)" stroke-dasharray="3 3"/>
-              <polygon fill="url(#shDetGrad)" points="6,64 6,46 58,42 110,34 162,22 214,27 266,18 314,22 314,64"/>
-              <polyline fill="none" stroke="#1d1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="6,46 58,42 110,34 162,22 214,27 266,18 314,22"/>
-              <circle cx="314" cy="22" r="3.5" fill="#16a34a" stroke="#fff" stroke-width="1.5"/>
+              <polygon fill="url(#shDetGrad)" points="${polyArea}"/>
+              <polyline fill="none" stroke="#1d1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${polyLine}"/>
+              <circle cx="${lastX}" cy="${lastY}" r="3.5" fill="#16a34a" stroke="#fff" stroke-width="1.5"/>
             </svg>
             <div class="sh-chart-axis"><span>12小时前</span><span>6小时前</span><span>3小时前</span><span>现在</span></div>
           </div>
@@ -1168,6 +1457,7 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
         selectedDetailId = null;
         renderInventory();
       };
+      listEl.querySelector("#sh-detail-locate").onclick = () => locateDeviceIn3D(st.entity_id, name);
       const sw = listEl.querySelector("#sh-det-switch");
       if (sw) {
         sw.onclick = async () => {
@@ -1186,6 +1476,40 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
           renderInventory();
         };
       }
+      listEl.querySelectorAll("[data-bright-preset]").forEach((b) => {
+        b.onclick = async () => {
+          await hass.callService("light", "turn_on", { entity_id: st.entity_id, brightness_pct: Number(b.dataset.brightPreset) });
+          renderInventory();
+        };
+      });
+      const kel = listEl.querySelector("#sh-det-kelvin");
+      if (kel) {
+        kel.oninput = (e) => (listEl.querySelector("#sh-det-kelvin-val").textContent = `${e.target.value}K`);
+        kel.onchange = async (e) => {
+          await hass.callService("light", "turn_on", { entity_id: st.entity_id, color_temp_kelvin: Number(e.target.value) });
+          renderInventory();
+        };
+      }
+      listEl.querySelectorAll("[data-kelvin-preset]").forEach((b) => {
+        b.onclick = async () => {
+          await hass.callService("light", "turn_on", { entity_id: st.entity_id, color_temp_kelvin: Number(b.dataset.kelvinPreset) });
+          renderInventory();
+        };
+      });
+      listEl.querySelectorAll("[data-rgb]").forEach((b) => {
+        b.onclick = async () => {
+          const rgb = b.dataset.rgb.split(",").map(Number);
+          await hass.callService("light", "turn_on", { entity_id: st.entity_id, rgb_color: rgb });
+          renderInventory();
+        };
+      });
+      const resetWhite = listEl.querySelector("#sh-det-reset-white");
+      if (resetWhite) {
+        resetWhite.onclick = async () => {
+          await hass.callService("light", "turn_on", { entity_id: st.entity_id, color_temp_kelvin: 4000 });
+          renderInventory();
+        };
+      }
       const posEl = listEl.querySelector("#sh-det-pos");
       if (posEl) {
         posEl.oninput = (e) => (listEl.querySelector("#sh-det-pos-val").textContent = `${e.target.value}%`);
@@ -1194,17 +1518,53 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
           renderInventory();
         };
       }
-      const tempEl = listEl.querySelector("#sh-det-temp");
-      if (tempEl) {
-        tempEl.oninput = (e) => (listEl.querySelector("#sh-det-temp-val").textContent = `${e.target.value}℃`);
-        tempEl.onchange = async (e) => {
-          await hass.callService("climate", "set_temperature", { entity_id: st.entity_id, temperature: Number(e.target.value) });
+      listEl.querySelectorAll("[data-pos-preset]").forEach((b) => {
+        b.onclick = async () => {
+          await hass.callService("cover", "set_cover_position", { entity_id: st.entity_id, position: Number(b.dataset.posPreset) });
+          renderInventory();
+        };
+      });
+      const stopCover = listEl.querySelector("#sh-det-cover-stop");
+      if (stopCover) {
+        stopCover.onclick = async () => {
+          await hass.callService("cover", "stop_cover", { entity_id: st.entity_id });
+          showToast(`${name} 已暂停`, "info");
           renderInventory();
         };
       }
+      const setClimateTemp = async (val) => {
+        const clamped = Math.max(a.min_temp ?? 16, Math.min(a.max_temp ?? 30, val));
+        await hass.callService("climate", "set_temperature", { entity_id: st.entity_id, temperature: clamped });
+        renderInventory();
+      };
+      const tempEl = listEl.querySelector("#sh-det-temp");
+      if (tempEl) {
+        tempEl.oninput = (e) => {
+          listEl.querySelector("#sh-det-temp-val").textContent = `${e.target.value}℃`;
+          const big = listEl.querySelector("#sh-det-temp-big");
+          if (big) big.textContent = `${e.target.value}℃`;
+        };
+        tempEl.onchange = (e) => setClimateTemp(Number(e.target.value));
+      }
+      const decBtn = listEl.querySelector("#sh-det-temp-dec");
+      if (decBtn) decBtn.onclick = () => setClimateTemp((a.temperature ?? 26) - 1);
+      const incBtn = listEl.querySelector("#sh-det-temp-inc");
+      if (incBtn) incBtn.onclick = () => setClimateTemp((a.temperature ?? 26) + 1);
       listEl.querySelectorAll("[data-hvac]").forEach((b) => {
         b.onclick = async () => {
           await hass.callService("climate", "set_hvac_mode", { entity_id: st.entity_id, hvac_mode: b.dataset.hvac });
+          renderInventory();
+        };
+      });
+      listEl.querySelectorAll("[data-fan]").forEach((b) => {
+        b.onclick = async () => {
+          await hass.callService("climate", "set_fan_mode", { entity_id: st.entity_id, fan_mode: b.dataset.fan });
+          renderInventory();
+        };
+      });
+      listEl.querySelectorAll("[data-swing]").forEach((b) => {
+        b.onclick = async () => {
+          await hass.callService("climate", "set_swing_mode", { entity_id: st.entity_id, swing_mode: b.dataset.swing });
           renderInventory();
         };
       });
@@ -1215,7 +1575,11 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
 
     const entries = allDevices.filter((st) => {
       const domain = st.entity_id.split(".")[0];
-      if (filterDomain !== "all" && domain !== filterDomain) return false;
+      if (filterDomain !== "all") {
+        if (filterDomain === "sensor") {
+          if (domain !== "sensor" && domain !== "binary_sensor") return false;
+        } else if (domain !== filterDomain) return false;
+      }
       const name = st.attributes?.friendly_name || st.entity_id;
       if (searchQuery && !name.toLowerCase().includes(searchQuery) && !st.entity_id.toLowerCase().includes(searchQuery)) return false;
       return true;
@@ -1252,9 +1616,10 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
              </div>`
           : "";
 
+        const iconKind = domain === "binary_sensor" ? "sensor" : domain;
         return `<article class="sh-dev-card ${active ? "sh-dev-active" : ""}" data-detail="${st.entity_id}">
           <div class="sh-dev-top">
-            <div class="sh-dev-icon" data-kind="${domain}">${KIND_ICONS[domain] || ""}</div>
+            <div class="sh-dev-icon" data-kind="${iconKind}">${KIND_ICONS[iconKind] || KIND_ICONS.sensor}</div>
             <div class="sh-dev-info">
               <div class="sh-dev-name" title="${name}">${name}</div>
               <div class="sh-dev-status">${statusText}</div>
@@ -1266,8 +1631,11 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
             }
           </div>
           <div class="sh-dev-foot">
-            <span>${KIND_LABELS[domain] || "设备"}</span>
-            <button class="sh-trend-btn" data-chart="${st.entity_id}">${chartOpen ? "收起趋势 ▴" : "历史趋势 ▾"}</button>
+            <span>${KIND_LABELS[iconKind] || "设备"}</span>
+            <div style="display:inline-flex;align-items:center;gap:10px">
+              <button class="sh-trend-btn" data-locate="${st.entity_id}" data-name="${name}" title="关闭弹窗并将 3D 视角对准该设备">${LOCATE_SVG}定位</button>
+              <button class="sh-trend-btn" data-chart="${st.entity_id}">${chartOpen ? "收起趋势 ▴" : "历史趋势 ▾"}</button>
+            </div>
           </div>
           ${chartHtml}
         </article>`;
@@ -1280,6 +1648,9 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
         selectedDetailId = card.dataset.detail;
         renderInventory();
       };
+    });
+    listEl.querySelectorAll("[data-locate]").forEach((b) => {
+      b.onclick = () => locateDeviceIn3D(b.dataset.locate, b.dataset.name || b.dataset.locate);
     });
     listEl.querySelectorAll("[data-chart]").forEach((b) => {
       b.onclick = () => {
@@ -1337,6 +1708,7 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
     const next = !inventoryOpen;
     closeOverlays();
     if (next) {
+      selectedDetailId = null;
       inventoryOpen = true;
       renderInventory();
       modal.classList.add("sh-open");
@@ -1344,4 +1716,18 @@ export function mountSmartHomeWorkbench({ getHass, adapter, showToast, onRoleCha
       dockWrap.querySelector("#sh-inv-btn").setAttribute("aria-pressed", "true");
     }
   };
+
+  // 打通右侧房间面板 / 3D 场景中的设备点击事件（hass-more-info），直接打开对应设备的精细控制面板
+  window.addEventListener("hass-more-info", (e) => {
+    const entityId = e?.detail?.entityId;
+    const hass = getHass();
+    if (!entityId || !hass?.states?.[entityId]) return;
+    closeOverlays();
+    selectedDetailId = entityId;
+    inventoryOpen = true;
+    renderInventory();
+    modal.classList.add("sh-open");
+    backdrop.classList.add("sh-open");
+    dockWrap.querySelector("#sh-inv-btn").setAttribute("aria-pressed", "true");
+  });
 }

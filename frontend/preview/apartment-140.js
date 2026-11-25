@@ -136,17 +136,18 @@ const FURNITURE = [
   item("armchair", 9.3, 6.7, 0.88, 0.88, 0.82, 270),
   item("coffee_table", 6.9, 7.1, 1.35, 0.75, 0.42, 0),
   item("tv_board", 6.9, 8.3, 2.8, 0.46, 0.48, 180),
-  item("tv_wall", 6.9, 8.48, 1.75, 0.08, 1.0, 180),
+  item("tv_wall", 6.9, 8.48, 1.75, 0.08, 1.0, 180, { entity: "media_player.living_tv" }),
   item("plant", 4.0, 8.1, 0.55, 0.55, 1.55, 0),
   item("plant", 10.1, 8.1, 0.5, 0.5, 1.35, 0),
   item("lamp_floor", 4.5, 5.5, 0.4, 0.4, 1.65, 0, { entity: "light.living_floor" }),
   item("lamp_ceiling", 6.9, 6.8, 0.7, 0.7, 0.12, 0, { entity: "light.living_main" }),
   item("led_strip", 6.9, 8.45, 2.6, 0.06, 0.04, 0, { entity: "light.living_strip" }),
-  item("robot_vacuum", 9.9, 5.4, 0.36, 0.36, 0.1, 0),
+  item("robot_vacuum", 9.9, 5.4, 0.36, 0.36, 0.1, 0, { entity: "vacuum.living_robot" }),
 
   // ========== 2. 南向 7.4m 景观与家政阳台 ==========
-  item("washer", 3.9, 9.1, 0.62, 0.62, 0.85, 0),
-  item("dryer", 3.9, 9.75, 0.62, 0.62, 0.85, 0),
+  item("washer", 3.9, 9.1, 0.62, 0.62, 0.85, 0, { entity: "switch.balcony_washer" }),
+  item("dryer", 3.9, 9.75, 0.62, 0.62, 0.85, 0, { entity: "switch.balcony_dryer" }),
+  item("lamp_wall", 6.9, 8.85, 0.22, 0.22, 0.28, 0, { entity: "light.balcony_wall" }),
   item("armchair", 8.8, 9.4, 0.8, 0.8, 0.78, 225),
   item("coffee_table", 7.9, 9.4, 0.55, 0.55, 0.45, 0),
   item("plant", 10.3, 9.6, 0.5, 0.5, 1.3, 0),
@@ -174,8 +175,8 @@ const FURNITURE = [
   item("sink", 2.4, 0.35, 0.7, 0.58, 0.92, 0),
   item("kitchen_wall", 1.7, 0.22, 2.4, 0.34, 0.72, 0),
   item("kitchen", 0.35, 1.8, 0.62, 2.2, 0.9, 90),
-  item("dishwasher", 0.35, 2.6, 0.6, 0.6, 0.85, 90),
-  item("fridge", 2.95, 2.85, 0.82, 0.74, 1.92, 180),
+  item("dishwasher", 0.35, 2.6, 0.6, 0.6, 0.85, 90, { entity: "switch.kitchen_dishwasher" }),
+  item("fridge", 2.95, 2.85, 0.82, 0.74, 1.92, 180, { entity: "switch.kitchen_fridge" }),
   item("lamp_ceiling", 1.7, 1.7, 0.45, 0.45, 0.08, 0, { entity: "light.kitchen_main" }),
 
   // ========== 6. 主卧套房 + 衣帽间 + 独立主卫 ==========
@@ -189,6 +190,7 @@ const FURNITURE = [
   // 衣帽间
   item("wardrobe", 11.7, 3.72, 1.6, 0.55, 2.35, 0),
   item("wardrobe", 12.32, 4.5, 0.5, 1.4, 2.35, 270),
+  item("lamp_downlight", 11.7, 4.5, 0.16, 0.16, 0.04, 0, { entity: "light.closet_spot" }),
   // 独立主卫
   item("bathtub", 13.6, 3.85, 1.7, 0.78, 0.58, 0),
   item("wc", 14.1, 4.95, 0.42, 0.68, 0.78, 270),
@@ -230,21 +232,30 @@ const FURNITURE = [
 const PLACEMENTS = [
   // 客厅与阳台
   place("climate.living_ac", 10.5, 6.7),
+  place("fan.living_purifier", 4.1, 6.8),
+  place("media_player.living_speaker", 5.5, 8.2),
   place("cover.living_curtain", 7.0, 8.5),
   place("sensor.living_temp", 6.2, 5.2),
   place("sensor.living_humidity", 7.4, 5.2),
   place("sensor.living_lux", 6.8, 8.3),
+  place("sensor.living_pm25", 8.6, 5.2),
+  place("sensor.home_power", 4.0, 1.4),
   place("binary_sensor.living_presence", 6.8, 6.8),
   // 厨房与玄关
+  place("lock.front_door", 4.4, 0.45),
   place("binary_sensor.kitchen_smoke", 1.7, 1.2),
+  place("binary_sensor.kitchen_leak", 2.4, 0.9),
   place("binary_sensor.front_door", 4.4, 0.2),
-  // 主卧、老人房、书房、儿童房
+  // 主卧、主卫、老人房、书房、儿童房
   place("climate.master_ac", 11.0, 6.6),
   place("cover.master_curtain", 12.7, 10.0),
+  place("fan.bath_master_fan", 13.6, 3.9),
+  place("binary_sensor.bath_master_leak", 13.1, 4.7),
   place("climate.elder_ac", 0.3, 6.2),
   place("sensor.elder_temp", 2.4, 6.4),
   place("climate.study_ac", 7.6, 1.5),
   place("sensor.study_lux", 9.1, 0.5),
+  place("climate.kids_ac", 11.2, 1.2),
   place("binary_sensor.kids_presence", 12.6, 1.8),
 ];
 
@@ -294,37 +305,55 @@ function dev(entity_id, area_id, state, friendly_name, extraAttrs = {}) {
 
 const DEVICES = [
   // 照明（13路）
-  dev("light.living_main", "living", "on", "客厅主吸顶灯", { brightness: 215 }),
-  dev("light.living_floor", "living", "on", "客厅落地灯", { brightness: 165 }),
-  dev("light.living_strip", "living", "on", "电视背景氛围灯带", { brightness: 140 }),
-  dev("light.dining_pendant", "dining", "on", "餐厅吊灯", { brightness: 190 }),
-  dev("light.kitchen_main", "kitchen", "off", "厨房主灯"),
-  dev("light.master_main", "master", "off", "主卧吸顶灯"),
-  dev("light.master_bedside", "master", "on", "主卧床头壁灯", { brightness: 95 }),
-  dev("light.elder_main", "elder", "on", "老人房柔光吸顶灯", { brightness: 150 }),
-  dev("light.study_desk", "study", "on", "书房护眼主灯", { brightness: 220 }),
-  dev("light.kids_main", "kids", "on", "儿童房风扇吸顶灯", { brightness: 205 }),
-  dev("light.hallway_spot", "entry", "on", "玄关走廊感应筒灯", { brightness: 170 }),
-  dev("light.bath_master", "bath_master", "off", "主卫射灯"),
-  dev("light.bath_guest", "bath_guest", "off", "客卫射灯"),
-  // 空调暖通（4台）
-  dev("climate.living_ac", "living", "cool", "客厅中央空调", { temperature: 26, current_temperature: 29.2, hvac_modes: ["off", "cool", "heat", "auto"] }),
-  dev("climate.master_ac", "master", "off", "主卧空调", { temperature: 26, current_temperature: 27.1, hvac_modes: ["off", "cool", "heat", "auto"] }),
-  dev("climate.elder_ac", "elder", "cool", "老人房柔和空调", { temperature: 27, current_temperature: 26.8, hvac_modes: ["off", "cool", "heat", "auto"] }),
-  dev("climate.study_ac", "study", "off", "书房空调", { temperature: 25, current_temperature: 27.4, hvac_modes: ["off", "cool", "heat", "auto"] }),
+  dev("light.living_main", "living", "on", "客厅主吸顶灯", { brightness: 215, color_temp_kelvin: 4000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.living_floor", "living", "on", "客厅落地灯", { brightness: 165, color_temp_kelvin: 3000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp", "rgb"] }),
+  dev("light.living_strip", "living", "on", "电视背景氛围灯带", { brightness: 140, color_temp_kelvin: 3200, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, rgb_color: [255, 196, 120], supported_color_modes: ["color_temp", "rgb"] }),
+  dev("light.dining_pendant", "dining", "on", "餐厅吊灯", { brightness: 190, color_temp_kelvin: 3300, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.kitchen_main", "kitchen", "off", "厨房主灯", { color_temp_kelvin: 5000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.master_main", "master", "off", "主卧吸顶灯", { color_temp_kelvin: 3500, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.master_bedside", "master", "on", "主卧床头壁灯", { brightness: 95, color_temp_kelvin: 2800, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp", "rgb"] }),
+  dev("light.elder_main", "elder", "on", "老人房柔光吸顶灯", { brightness: 150, color_temp_kelvin: 3200, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.study_desk", "study", "on", "书房护眼主灯", { brightness: 220, color_temp_kelvin: 4500, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.kids_main", "kids", "on", "儿童房风扇吸顶灯", { brightness: 205, color_temp_kelvin: 4000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp", "rgb"] }),
+  dev("light.hallway_spot", "entry", "on", "玄关走廊感应筒灯", { brightness: 170, color_temp_kelvin: 3500, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.bath_master", "bath_master", "off", "主卫射灯", { color_temp_kelvin: 4800, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.bath_guest", "bath_guest", "off", "客卫射灯", { color_temp_kelvin: 4800, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.closet_spot", "closet", "on", "衣帽间感应筒灯", { brightness: 185, color_temp_kelvin: 4000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp"] }),
+  dev("light.balcony_wall", "balcony", "on", "南向阳台氛围壁灯", { brightness: 135, color_temp_kelvin: 3000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, supported_color_modes: ["color_temp", "rgb"] }),
+  // 空调暖通与新风（7台）
+  dev("climate.living_ac", "living", "cool", "客厅中央空调", { temperature: 26, current_temperature: 29.2, min_temp: 16, max_temp: 30, hvac_modes: ["off", "cool", "heat", "dry", "fan_only", "auto"], fan_mode: "auto", fan_modes: ["auto", "low", "medium", "high"], swing_mode: "vertical", swing_modes: ["off", "vertical", "horizontal", "both"] }),
+  dev("climate.master_ac", "master", "off", "主卧空调", { temperature: 26, current_temperature: 27.1, min_temp: 16, max_temp: 30, hvac_modes: ["off", "cool", "heat", "dry", "fan_only", "auto"], fan_mode: "low", fan_modes: ["auto", "low", "medium", "high"], swing_mode: "off", swing_modes: ["off", "vertical", "horizontal", "both"] }),
+  dev("climate.elder_ac", "elder", "cool", "老人房柔和空调", { temperature: 27, current_temperature: 26.8, min_temp: 16, max_temp: 30, hvac_modes: ["off", "cool", "heat", "dry", "fan_only", "auto"], fan_mode: "low", fan_modes: ["auto", "low", "medium", "high"], swing_mode: "off", swing_modes: ["off", "vertical", "horizontal", "both"] }),
+  dev("climate.study_ac", "study", "off", "书房空调", { temperature: 25, current_temperature: 27.4, min_temp: 16, max_temp: 30, hvac_modes: ["off", "cool", "heat", "dry", "fan_only", "auto"], fan_mode: "auto", fan_modes: ["auto", "low", "medium", "high"], swing_mode: "off", swing_modes: ["off", "vertical", "horizontal", "both"] }),
+  dev("climate.kids_ac", "kids", "off", "儿童房防直吹空调", { temperature: 26, current_temperature: 26.9, min_temp: 16, max_temp: 30, hvac_modes: ["off", "cool", "heat", "dry", "fan_only", "auto"], fan_mode: "auto", fan_modes: ["auto", "low", "medium", "high"], swing_mode: "off", swing_modes: ["off", "vertical", "horizontal", "both"] }),
+  dev("fan.living_purifier", "living", "on", "客厅智能空气净化器", { percentage: 55, preset_mode: "auto" }),
+  dev("fan.bath_master_fan", "bath_master", "off", "主卫智能浴霸排风", { percentage: 0 }),
   // 电动窗帘（2套）
-  dev("cover.living_curtain", "living", "open", "客厅阳台电动窗帘", { current_position: 85 }),
-  dev("cover.master_curtain", "master", "closed", "主卧电动窗帘", { current_position: 0 }),
-  // 环境与安防传感器（9台）
+  dev("cover.living_curtain", "living", "open", "客厅阳台电动窗帘", { current_position: 85, supported_features: 15 }),
+  dev("cover.master_curtain", "master", "closed", "主卧电动窗帘", { current_position: 0, supported_features: 15 }),
+  // 影音与智能家电（7台）
+  dev("media_player.living_tv", "living", "playing", "客厅 85寸 OLED 智能电视", { volume_level: 0.32, media_title: "家庭影音" }),
+  dev("media_player.living_speaker", "living", "paused", "客厅智能语音音箱", { volume_level: 0.4, media_title: "舒缓爵士" }),
+  dev("vacuum.living_robot", "living", "docked", "客厅扫拖一体机器人", { battery_level: 94, fan_speed: "标准" }),
+  dev("switch.kitchen_fridge", "kitchen", "on", "厨房双开门智能冰箱", { power_w: 65 }),
+  dev("switch.kitchen_dishwasher", "kitchen", "off", "嵌入式智能洗碗机", { power_w: 0 }),
+  dev("switch.balcony_washer", "balcony", "on", "阳台滚筒智能洗衣机", { power_w: 390 }),
+  dev("switch.balcony_dryer", "balcony", "off", "阳台热泵智能烘干机", { power_w: 0 }),
+  // 智能门锁、环境与安防传感器（14台）
+  dev("lock.front_door", "entry", "locked", "入户人脸指纹智能锁", { battery_level: 90 }),
   dev("sensor.living_temp", "living", "29.5", "客厅温度传感器", { unit_of_measurement: "℃", device_class: "temperature" }),
   dev("sensor.living_humidity", "living", "73", "客厅湿度传感器", { unit_of_measurement: "%", device_class: "humidity" }),
   dev("sensor.living_lux", "living", "180", "客厅光照传感器", { unit_of_measurement: "lx", device_class: "illuminance" }),
+  dev("sensor.living_pm25", "living", "16", "客厅 PM2.5 空气质量", { unit_of_measurement: "µg/m³", device_class: "pm25" }),
+  dev("sensor.home_power", "entry", "1320", "全屋实时总功率", { unit_of_measurement: "W", device_class: "power" }),
   dev("sensor.elder_temp", "elder", "26.8", "老人房温度传感器", { unit_of_measurement: "℃", device_class: "temperature" }),
   dev("sensor.study_lux", "study", "240", "书房光照传感器", { unit_of_measurement: "lx", device_class: "illuminance" }),
   dev("binary_sensor.living_presence", "living", "on", "客厅人体存在传感器", { device_class: "occupancy" }),
   dev("binary_sensor.kids_presence", "kids", "on", "儿童房人体存在传感器", { device_class: "occupancy" }),
   dev("binary_sensor.front_door", "entry", "off", "入户大门门磁", { device_class: "door" }),
   dev("binary_sensor.kitchen_smoke", "kitchen", "off", "厨房烟雾报警器", { device_class: "smoke" }),
+  dev("binary_sensor.kitchen_leak", "kitchen", "off", "厨房水槽水浸传感器", { device_class: "moisture" }),
+  dev("binary_sensor.bath_master_leak", "bath_master", "off", "主卫水浸传感器", { device_class: "moisture" }),
 ];
 
 export const APT_ENTITIES = Object.fromEntries(DEVICES.map((d) => [d.entry.entity_id, d.entry]));

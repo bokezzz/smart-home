@@ -154,25 +154,25 @@ const light = (id, name, area, on, extra = {}) => ({
 const entity = (entity_id, area, state, attributes) => ({ entry: { entity_id, area_id: area }, state: { entity_id, state, attributes } });
 
 const DEVICES = [
-  light("wohnzimmer_decke", "Wohnzimmer Deckenlicht", "wohnzimmer", true),
-  light("stehlampe", "Stehlampe", "wohnzimmer", true, { brightness: 90, color_mode: "hs", rgb_color: [255, 150, 60] }),
-  light("kueche", "Küchenlicht", "kueche", false),
-  light("schlafzimmer", "Schlafzimmer Decke", "schlafzimmer", false),
-  light("nachttisch", "Nachttisch", "schlafzimmer", true, { brightness: 60 }),
-  light("bad", "Bad Spots", "bad", true, { brightness: 220, color_temp_kelvin: 4000 }),
-  light("flur", "Flurlicht", "flur", true, { brightness: 120 }),
-  light("kinderzimmer", "Kinderzimmer Decke", "kinderzimmer", true, { brightness: 150 }),
+  light("wohnzimmer_decke", "客厅主吸顶灯", "wohnzimmer", true),
+  light("stehlampe", "客厅落地灯", "wohnzimmer", true, { brightness: 90, color_mode: "hs", rgb_color: [255, 150, 60] }),
+  light("kueche", "厨房主灯", "kueche", false),
+  light("schlafzimmer", "主卧吸顶灯", "schlafzimmer", false),
+  light("nachttisch", "床头台灯", "schlafzimmer", true, { brightness: 60 }),
+  light("bad", "卫生间射灯", "bad", true, { brightness: 220, color_temp_kelvin: 4000 }),
+  light("flur", "走廊筒灯", "flur", true, { brightness: 120 }),
+  light("kinderzimmer", "儿童房吸顶灯", "kinderzimmer", true, { brightness: 150 }),
   entity("fan.kinderzimmer", "kinderzimmer", "on", { friendly_name: "儿童房风扇", percentage: 66, percentage_step: 33 }),
-  light("schreibtisch", "Schreibtischlampe", "arbeitszimmer", true, { color_temp_kelvin: 4500 }),
-  light("esstisch", "Esstisch Pendel", "kueche", true, { brightness: 140 }),
-  light("kueche_links", "Küche links", "kueche", true, { brightness: 230, color_mode: "hs", rgb_color: [255, 70, 40] }),
-  light("kueche_rechts", "Küche rechts", "kueche", true, { brightness: 230, color_mode: "hs", rgb_color: [60, 110, 255] }),
-  light("garten", "Garten Wegleuchten", "garten", true, { brightness: 170 }),
-  light("pool", "Pool Spot", null, true, { brightness: 200, color_mode: "hs", rgb_color: [40, 200, 255] }),
-  light("haustuer", "Haustür Außenlicht", "flur", true, { brightness: 200 }),
-  light("neon_schild", "Neon-Schild", "hobby", true, { brightness: 200, color_mode: "hs", rgb_color: [255, 60, 180] }),
-  light("studio", "Studio Stehlampe", null, true, { brightness: 120 }),
-  light("led_band", "LED Band", "wohnzimmer", true, { brightness: 160, color_mode: "hs", rgb_color: [120, 90, 255], effect: "colorloop", effect_list: ["colorloop", "none"] }),
+  light("schreibtisch", "书房台灯", "arbeitszimmer", true, { color_temp_kelvin: 4500 }),
+  light("esstisch", "餐桌吊灯", "kueche", true, { brightness: 140 }),
+  light("kueche_links", "厨房左区", "kueche", true, { brightness: 230, color_mode: "hs", rgb_color: [255, 70, 40] }),
+  light("kueche_rechts", "厨房右区", "kueche", true, { brightness: 230, color_mode: "hs", rgb_color: [60, 110, 255] }),
+  light("garten", "花园步道灯", "garten", true, { brightness: 170 }),
+  light("pool", "泳池水下射灯", null, true, { brightness: 200, color_mode: "hs", rgb_color: [40, 200, 255] }),
+  light("haustuer", "入户门外照明", "flur", true, { brightness: 200 }),
+  light("neon_schild", "霓虹装饰灯牌", "hobby", true, { brightness: 200, color_mode: "hs", rgb_color: [255, 60, 180] }),
+  light("studio", "工作室落地灯", null, true, { brightness: 120 }),
+  light("led_band", "氛围 LED 灯带", "wohnzimmer", true, { brightness: 160, color_mode: "hs", rgb_color: [120, 90, 255], effect: "colorloop", effect_list: ["colorloop", "none"] }),
   entity("cover.wohnzimmer", "wohnzimmer", "open", { friendly_name: "客厅电动窗帘", current_position: 70, supported_features: 15 }),
   entity("cover.kueche", "kueche", "open", { friendly_name: "厨房电动卷帘", current_position: 40, supported_features: 15 }),
   entity("climate.wohnzimmer", "wohnzimmer", "heat", {
@@ -194,9 +194,9 @@ const DEVICES = [
     min_temp: 5,
     max_temp: 30,
   }),
-  entity("media_player.fernseher", "wohnzimmer", "playing", { friendly_name: "电视", device_class: "tv", app_name: "影院播放", media_title: "Serie", volume_level: 0.35, entity_picture: COVER }),
-  entity("media_player.kueche_lautsprecher", "kueche", "playing", { friendly_name: "厨房音箱", device_class: "speaker", media_title: "Blue Train", media_artist: "John Coltrane", volume_level: 0.45, entity_picture: COVER, group_members: ["media_player.kueche_lautsprecher", "media_player.bad_lautsprecher"] }),
-  entity("media_player.bad_lautsprecher", "bad", "playing", { friendly_name: "卫生间音箱", device_class: "speaker", media_title: "Blue Train", media_artist: "John Coltrane", volume_level: 0.3, entity_picture: COVER, group_members: ["media_player.kueche_lautsprecher", "media_player.bad_lautsprecher"] }),
+  entity("media_player.fernseher", "wohnzimmer", "playing", { friendly_name: "电视", device_class: "tv", app_name: "影院播放", media_title: "正在播放剧集", volume_level: 0.35, entity_picture: COVER }),
+  entity("media_player.kueche_lautsprecher", "kueche", "playing", { friendly_name: "厨房音箱", device_class: "speaker", media_title: "轻音乐 · 蓝调时光", media_artist: "爵士乐队", volume_level: 0.45, entity_picture: COVER, group_members: ["media_player.kueche_lautsprecher", "media_player.bad_lautsprecher"] }),
+  entity("media_player.bad_lautsprecher", "bad", "playing", { friendly_name: "卫生间音箱", device_class: "speaker", media_title: "轻音乐 · 蓝调时光", media_artist: "爵士乐队", volume_level: 0.3, entity_picture: COVER, group_members: ["media_player.kueche_lautsprecher", "media_player.bad_lautsprecher"] }),
   entity("switch.kaffeemaschine", "kueche", "on", { friendly_name: "咖啡机" }),
   entity("camera.wohnzimmer", "wohnzimmer", "idle", { friendly_name: "客厅摄像头", entity_picture: CAMERA_STILL }),
   // the front door: a camera and its doorbell (one device), for the live director
@@ -255,7 +255,7 @@ const DEVICES = [
   entity("sensor.pool_ph", null, "7.32", { friendly_name: "泳池 pH 值" }),
   entity("sensor.pool_redox", null, "712", { friendly_name: "泳池氧化还原电位", unit_of_measurement: "mV" }),
   // Haushalt Pro: an invented waste calendar and a "post" flag set by an automation
-  entity("calendar.abfallkalender", null, "off", { friendly_name: "垃圾回收日历", message: "Papier", all_day: true }),
+  entity("calendar.abfallkalender", null, "off", { friendly_name: "垃圾回收日历", message: "纸板", all_day: true }),
   entity("input_boolean.post_da", null, "on", { friendly_name: "信箱有新邮件" }),
   entity("input_boolean.restmuell_rausgestellt", null, "on", { friendly_name: "垃圾已清运" }),
   entity("sensor.monstera_feuchte", null, "14", { friendly_name: "龟背竹土壤湿度", device_class: "moisture", unit_of_measurement: "%" }),
@@ -276,7 +276,7 @@ const DEVICES = [
   entity("sensor.balkon_leistung", "flur", "380", { friendly_name: "阳台光伏功率", device_class: "power", unit_of_measurement: "W" }),
   entity("sensor.akku_leistung", "flur", "-300", { friendly_name: "储能电池功率", device_class: "power", unit_of_measurement: "W" }),
   entity("sensor.akku_ladestand", "flur", "64", { friendly_name: "储能电池电量", device_class: "battery", unit_of_measurement: "%" }),
-  entity("sensor.strompreis", null, "0.29", { friendly_name: "实时电价", device_class: "monetary", unit_of_measurement: "€/kWh" }),
+  entity("sensor.strompreis", null, "0.29", { friendly_name: "实时电价", device_class: "monetary", unit_of_measurement: "元/kWh" }),
   entity("sensor.fernseher_leistung", "wohnzimmer", "95", { friendly_name: "电视功耗", device_class: "power", unit_of_measurement: "W" }),
   entity("sensor.kaffeemaschine_leistung", "kueche", "0.9", { friendly_name: "咖啡机功耗", device_class: "power", unit_of_measurement: "kW" }),
   entity("sensor.kuehlschrank_leistung", "kueche", "85", { friendly_name: "冰箱功耗", device_class: "power", unit_of_measurement: "W" }),
@@ -287,8 +287,8 @@ const DEVICES = [
   entity("person.mia", null, "home", { friendly_name: "咪咪（橘猫）" }),
   entity("person.tom", null, "home", { friendly_name: "户主" }),
   entity("person.lea", null, "not_home", { friendly_name: "莉亚" }),
-  entity("sensor.mia_raum", null, "Wohnzimmer", { friendly_name: "咪咪所在房间" }),
-  entity("sensor.tom_raum", null, "Küche", { friendly_name: "户主所在房间" }),
+  entity("sensor.mia_raum", null, "客厅", { friendly_name: "咪咪所在房间" }),
+  entity("sensor.tom_raum", null, "厨房", { friendly_name: "户主所在房间" }),
   entity("sensor.lea_raum", null, "not_home", { friendly_name: "莉亚所在房间" }),
 ];
 // a LED matrix with many light entities: only the main one (without a name of its own) is shown first
@@ -302,7 +302,7 @@ for (const [suffix, name] of [
   const id = `light.pixeluhr${suffix}`;
   DEVICES.push({
     entry: { entity_id: id, area_id: "wohnzimmer", device_id: "d_pixeluhr", ...(name ? { name } : {}) },
-    state: { entity_id: id, state: "off", attributes: { friendly_name: name ? `Pixeluhr ${name}` : "Pixeluhr", supported_color_modes: ["hs"] } },
+    state: { entity_id: id, state: "off", attributes: { friendly_name: name ? `像素时钟 ${name}` : "像素时钟", supported_color_modes: ["hs"] } },
   });
 }
 // devices with a power sensor of their own
@@ -730,8 +730,8 @@ DEMO_BUILDING.settings = {
   halloween: { ghost: false },
   favorites: ["scene.wohnzimmer_film", "scene.wohnzimmer_lesen", "script.gute_nacht"],
   buttons: [
-    { id: "b1", label: "Rollos", icon: "window-shutter", action: "fire_dom_event", data: { browser_mod: { service: "browser_mod.popup", data: { title: "Rollos" } } } },
-    { id: "b2", label: "Energie", icon: "lightning-bolt", action: "navigate", target: "/energy" },
+    { id: "b1", label: "全屋电动窗帘", icon: "window-shutter", action: "fire_dom_event", data: { browser_mod: { service: "browser_mod.popup", data: { title: "全屋电动窗帘" } } } },
+    { id: "b2", label: "家庭能源监控", icon: "lightning-bolt", action: "navigate", target: "/energy" },
   ],
   roof: {
     type: "custom",

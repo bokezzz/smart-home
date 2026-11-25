@@ -353,6 +353,22 @@ export class Fp3dRoomPanel extends LitElement {
     return html`<ha-icon icon=${`mdi:${clean}`} style="--mdc-icon-size:18px"></ha-icon>`;
   }
 
+  /** Clicking the device icon smoothly focuses the 3D camera onto that device. */
+  private iconButton(kind: DeviceKind, id: string, active = false) {
+    return html`<button
+      type="button"
+      class="fp3d-rp-icon ${active ? "fp3d-rp-on" : ""}"
+      title="将 3D 视角对准该设备"
+      aria-label="定位到 ${this.name(id)}"
+      @click=${(e: Event) => {
+        e.stopPropagation();
+        this.dispatchEvent(new CustomEvent("focus-entity", { detail: { entityId: id }, bubbles: true, composed: true }));
+      }}
+    >
+      ${this.rowIcon(kind, id)}
+    </button>`;
+  }
+
   private lightRow(st: HassEntity) {
     const a = st.attributes;
     const on = st.state === "on";
@@ -365,7 +381,7 @@ export class Fp3dRoomPanel extends LitElement {
     const kMax = (a.max_color_temp_kelvin as number | undefined) ?? 6500;
     const id = st.entity_id;
     return html`<div class="fp3d-rp-row">
-      <span class="fp3d-rp-icon ${on ? "fp3d-rp-on" : ""}">${this.rowIcon("light", id)}</span>
+      ${this.iconButton("light", id, on)}
       ${this.nameButton(id)}
       <span class="fp3d-rp-state">${this.stateOf(st)}</span>
       ${this.toggle(st, on, () => this.call("light", "toggle", { entity_id: id }))}
@@ -419,7 +435,7 @@ export class Fp3dRoomPanel extends LitElement {
     const id = st.entity_id;
     const na = isUnavailable(st);
     return html`<div class="fp3d-rp-row">
-      <span class="fp3d-rp-icon">${this.rowIcon("cover", st.entity_id)}</span>
+      ${this.iconButton("cover", st.entity_id, st.state === "open")}
       ${this.nameButton(id)}
       <span class="fp3d-rp-state">${this.stateOf(st)}</span>
       <div class="fp3d-rp-buttons">
@@ -474,7 +490,7 @@ export class Fp3dRoomPanel extends LitElement {
     const modes = (a.hvac_modes as string[] | undefined) ?? [];
     const set = (v: number) => this.call("climate", "set_temperature", { entity_id: id, temperature: Math.min(max, Math.max(min, Math.round(v / step) * step)) });
     return html`<div class="fp3d-rp-row">
-      <span class="fp3d-rp-icon ${a.hvac_action === "heating" ? "fp3d-rp-on" : ""}">${this.rowIcon("climate", st.entity_id)}</span>
+      ${this.iconButton("climate", st.entity_id, a.hvac_action === "heating" || (st.state !== "off" && st.state !== "unavailable"))}
       ${this.nameButton(id)}
       <span class="fp3d-rp-state">${this.stateOf(st)}</span>
       ${target !== null
@@ -523,7 +539,7 @@ export class Fp3dRoomPanel extends LitElement {
     const na = isUnavailable(st) || st.state === "off";
     const title = [a.media_title, a.media_artist].filter((x) => typeof x === "string" && x).join(" · ");
     return html`<div class="fp3d-rp-row">
-      <span class="fp3d-rp-icon ${st.state === "playing" ? "fp3d-rp-on" : ""}">${this.rowIcon("media", st.entity_id)}</span>
+      ${this.iconButton("media", st.entity_id, st.state === "playing")}
       ${this.nameButton(id)}
       <span class="fp3d-rp-state">${this.stateOf(st, this.stateLabel(st.state))}</span>
       ${title ? html`<p class="fp3d-rp-media fp3d-rp-wide">${title}</p>` : nothing}
@@ -559,7 +575,7 @@ export class Fp3dRoomPanel extends LitElement {
     const on = kind === "lock" ? st.state === "unlocked" || st.state === "open" : st.state === "on";
     const act = () => (kind === "lock" ? this.call("lock", on ? "lock" : "unlock", { entity_id: id }) : this.call(domain, "toggle", { entity_id: id }));
     return html`<div class="fp3d-rp-row">
-      <span class="fp3d-rp-icon ${on ? "fp3d-rp-on" : ""}">${this.rowIcon(kind, id)}</span>
+      ${this.iconButton(kind, id, on)}
       ${this.nameButton(id)}
       <span class="fp3d-rp-state">${this.stateOf(st)}</span>
       ${this.toggle(st, on, act)}
@@ -593,7 +609,7 @@ export class Fp3dRoomPanel extends LitElement {
     const kind = kindOf(st.entity_id)!;
     const warn = kind === "binary" && st.state === "on";
     return html`<div class="fp3d-rp-row">
-      <span class="fp3d-rp-icon ${warn ? "fp3d-rp-on" : ""}">${this.rowIcon(kind, st.entity_id)}</span>
+      ${this.iconButton(kind, st.entity_id, warn)}
       ${this.nameButton(st.entity_id)}
       <span class="fp3d-rp-state">${this.stateOf(st)}</span>
     </div>`;
@@ -773,9 +789,20 @@ export class Fp3dRoomPanel extends LitElement {
         place-items: center;
         width: 28px;
         height: 28px;
+        padding: 0;
+        border: none;
         border-radius: 50%;
         color: var(--fp3d-muted);
         background: rgba(91, 124, 255, 0.12);
+        cursor: pointer;
+        transition: transform 140ms ease, box-shadow 160ms ease, background-color 160ms ease;
+      }
+      .fp3d-rp-icon:hover {
+        transform: scale(1.1);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+      }
+      .fp3d-rp-icon:active {
+        transform: scale(0.94);
       }
       .fp3d-rp-on {
         color: #2a1a00;

@@ -481,6 +481,8 @@ export class Fp3dEditor extends LitElement {
     _rectSize: { state: true },
     _tool: { state: true },
     _toolMenu: { state: true },
+    _editLayer: { state: true },
+    _freeCam3d: { state: true },
     _sideWidth: { state: true },
     _moduleMsg: { state: true },
     _settingsDialog: { state: true },
@@ -729,6 +731,8 @@ export class Fp3dEditor extends LitElement {
   private declare _tool: Tool;
   /** The toolbar menu open (its group), and which tool's choices are unfolded in it. */
   private declare _toolMenu: string | null;
+  private declare _editLayer: "devices" | "decor";
+  private declare _freeCam3d: boolean;
   /** The ⚙ menu in the toolbar is open; the global settings dialog shown (its topic). */
   /** Width of the side bar (px), dragged at its left edge and remembered per browser (#620). */
   private declare _sideWidth: number;
@@ -903,6 +907,8 @@ export class Fp3dEditor extends LitElement {
     this._rectSize = [4, 3];
     this._tool = "select";
     this._toolMenu = null;
+    this._editLayer = "devices";
+    this._freeCam3d = false;
     let width = 320;
     try {
       width = Number(localStorage.getItem("neonplan3d.sideWidth")) || 320;
@@ -1005,7 +1011,19 @@ export class Fp3dEditor extends LitElement {
   /** Hand the draft to the 3D pane a moment after the last change (a drag changes it many times a second). */
   private queue3d(): void {
     clearTimeout(this.doc3dTimer);
-    this.doc3dTimer = setTimeout(() => (this._doc3d = this.docWithDraft()), 150);
+    this.doc3dTimer = setTimeout(() => (this._doc3d = this.docWithDraft()), 30);
+  }
+
+  /** Sync the side-by-side 3D camera target with the 2D plan viewport center when panning. */
+  private sync3dPan(): void {
+    if (!this._split || this.houseTool) return;
+    const svg = this.renderRoot.querySelector<SVGSVGElement>("svg.fp3d-svg");
+    const v3d = this.renderRoot.querySelector<HTMLElement & { panTo?: (x: number, z: number) => void }>(".fp3d-editor-3d fp3d-view3d");
+    if (!svg || !v3d?.panTo) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const [wx, wz] = this.toWorld(rect.width / 2, rect.height / 2);
+    v3d.panTo(wx, wz);
   }
 
   /** Dragging the divider between the plan and the 3D pane changes their share of the width. */
@@ -1286,16 +1304,28 @@ export class Fp3dEditor extends LitElement {
         : html`<div class="fp3d-seg fp3d-3d-walls">
             <button aria-pressed=${this._wall3d === "auto"} @click=${() => this.setWall3d("auto")}>${this.t("walls_auto")}</button>
             <button aria-pressed=${this._wall3d === "cut"} @click=${() => this.setWall3d("cut")}>${this.t("walls_cut")}</button>
-            <button class="fp3d-fx3d" aria-pressed=${this._fx3d} title=${this.t("fx3d_hint")} @click=${() => this.setFx3d(!this._fx3d)}>${this.t("fx3d")}</button>
             <button class="fp3d-fx3d" aria-pressed=${this._names3d} title=${this.t("names3d_hint")} @click=${() => this.setNames3d(!this._names3d)}>${this.t("names3d")}</button>
-            <select class="fp3d-style3d" title=${this.t("style")} aria-label=${this.t("style")} @change=${(e: Event) => this.setStyle3d((e.target as HTMLSelectElement).value)}>
-              ${styleOptions((k) => this.t(k), this._style3d, { auto: true, house: true })}
-            </select>
+            <span style="width:1px;height:16px;background:rgba(0,0,0,0.09);align-self:center;margin:0 3px"></span>
+            <button aria-pressed=${this._style3d === "cardboard"} @click=${() => this.setStyle3d("cardboard")}>纸板</button>
+            <button aria-pressed=${this._style3d === "model"} @click=${() => this.setStyle3d("model")}>白模</button>
+            <button aria-pressed=${this._style3d === "cozy"} @click=${() => this.setStyle3d("cozy")}>实景</button>
+            <button aria-pressed=${this._style3d === "realistic"} @click=${() => this.setStyle3d("realistic")}>写实</button>
+            <span style="width:1px;height:16px;background:rgba(0,0,0,0.09);align-self:center;margin:0 3px"></span>
+            <button
+              aria-pressed=${this._freeCam3d}
+              title="自由漫游（WASD 移动 · 鼠标转视角 · Alt 显示/隐藏鼠标）"
+              @click=${() => {
+                const v3d = this.renderRoot.querySelector<HTMLElement & { setFreeCam?: (on: boolean, cb?: (active: boolean, locked: boolean) => void) => void }>(".fp3d-editor-3d fp3d-view3d");
+                v3d?.setFreeCam?.(!this._freeCam3d, (active) => (this._freeCam3d = active));
+              }}
+            >
+              漫游
+            </button>
           </div>`}
       ${this.render3dBar()}
       <fp3d-view3d
               .walkable=${false}
-        .pivotMark=${true}
+        .pivotMark=${false}
         .hass=${this.hass}
         .building=${this._doc3d}
         .floorId=${this.houseTool ? null : this._floorId}
@@ -1315,11 +1345,18 @@ export class Fp3dEditor extends LitElement {
         .holograms=${false}
         .flows=${false}
         ?furnish=${this.isAdmin}
+        ?highlightSmart=${this._editLayer === "devices"}
         .surfaceGrab=${this.isAdmin && this.houseTool ? this.surfaceGrabber : null}
-        .furnishTypes=${this._tool === "energy" ? ENERGY_DEVICES : this._tool === "roof" ? [] : null}
+        .furnishTypes=${this._tool === "energy"
+          ? ENERGY_DEVICES
+          : this._tool === "roof"
+            ? []
+            : this._editLayer === "devices"
+              ? Array.from(new Set((this.floor?.furniture ?? []).filter((f) => isElectric(f.type)).map((f) => f.type)))
+              : null}
         .selectedFurniture=${this._furnitureId}
         .selectedDevice=${this._deviceId}
-        .quality=${"auto"}
+        .quality=${"high"}
         .floorThumbs=${false}
         .roomLabels=${this._names3d}
         .floorStack=${this.houseTool ? "stacked" : "single"}
@@ -1327,21 +1364,40 @@ export class Fp3dEditor extends LitElement {
         .alerts=${false}
         .scenes=${false}
         @furniture-select=${(e: CustomEvent<{ id: string | null }>) => {
-          if (e.detail.id) this.selectFrom3d("furniture", e.detail.id);
-          else if (this._furnitureId) this.selectFrom3d("furniture", null);
+          if (e.detail.id) {
+            if (this._editLayer === "devices") {
+              const f = this.floor?.furniture.find((x) => x.id === e.detail.id);
+              if (!f || !isElectric(f.type)) return;
+            }
+            this.selectFrom3d("furniture", e.detail.id);
+          } else if (this._furnitureId) this.selectFrom3d("furniture", null);
         }}
-        @furniture-move=${this.onFurnitureMoved3d}
+        @furniture-move=${(e: CustomEvent<{ id: string; x: number; z: number; y?: number | null }>) => {
+          if (this._editLayer === "devices") {
+            const f = this.floor?.furniture.find((x) => x.id === e.detail.id);
+            if (!f || !isElectric(f.type)) return;
+          }
+          this.onFurnitureMoved3d(e);
+        }}
         @device-select=${(e: CustomEvent<{ id: string | null }>) => {
+          if (this._editLayer !== "devices") return;
           if (e.detail.id) this.selectFrom3d("device", e.detail.id);
           else if (this._deviceId) this.selectFrom3d("device", null);
         }}
-        @device-move=${this.onDeviceMoved3d}
+        @device-move=${(e: CustomEvent<{ id: string; x: number; z: number; y: number }>) => {
+          if (this._editLayer !== "devices") return;
+          this.onDeviceMoved3d(e);
+        }}
         @floor-tap=${(e: CustomEvent<{ floorId: string | null }>) => {
           if (e.detail.floorId) this._floorId = e.detail.floorId;
           this._sideOpen = false;
         }}
         @room-tap=${(e: CustomEvent<{ floorId: string; roomId: string | null }>) => {
           if (e.detail.floorId) this._floorId = e.detail.floorId;
+          if (this._editLayer === "devices") {
+            this._sideOpen = false;
+            return;
+          }
           if (e.detail.roomId) this.selectFrom3d("room", e.detail.roomId);
           else this._sideOpen = false;
         }}
@@ -1926,9 +1982,10 @@ export class Fp3dEditor extends LitElement {
       } else this.drag = { kind: "marquee", start: world, end: world, add: true };
       return;
     }
+    const isDevicesLayer = this._editLayer === "devices";
     // the selected room's name, by its handle: moved where it covers no other name (a double tap puts it back); found
     // by its place, since furniture under the name (a rug) lies above it
-    const labelRoom = this.labelGripAt(local) ?? null;
+    const labelRoom = isDevicesLayer ? null : (this.labelGripAt(local) ?? null);
     if (labelRoom) {
       if (this.doubleTap(e, `label:${labelRoom.id}`)) {
         this.change((_, floor) => {
@@ -1943,12 +2000,12 @@ export class Fp3dEditor extends LitElement {
       return;
     }
     const deviceEl = target.closest("[data-device]");
-    if (deviceEl && this.isAdmin) {
+    if (deviceEl && this.isAdmin && isDevicesLayer) {
       this.drag = { kind: "device", entityId: deviceEl.getAttribute("data-device")!, start: world, startScreen: local, base: this._doc, moved: false };
       return;
     }
     const openingEl = target.closest("[data-opening]");
-    if (openingEl) {
+    if (openingEl && !isDevicesLayer) {
       const id = openingEl.getAttribute("data-opening")!;
       this.selectItem("opening", id);
       this.drag = this.isAdmin ? { kind: "opening", id, startScreen: local, base: this._doc, moved: false } : { kind: "pan", last: local };
@@ -1957,53 +2014,65 @@ export class Fp3dEditor extends LitElement {
     const resizeEl = target.closest("[data-resize]");
     if (resizeEl && this.isAdmin) {
       const [id, sx, sz] = resizeEl.getAttribute("data-resize")!.split(":");
+      const f = this.floor?.furniture.find((x) => x.id === id);
+      if (isDevicesLayer && f && !isElectric(f.type)) {
+        this.drag = { kind: "pan", last: local };
+        return;
+      }
       const corner: [1 | -1, 1 | -1] = [sx === "1" ? 1 : -1, sz === "1" ? 1 : -1];
       // a small item's handles sit out from its corners (#908): the corner keeps the distance it was grabbed at
-      const f = this.floor?.furniture.find((x) => x.id === id);
       const grab: Vec2 | undefined = f ? [world[0] - furnitureCorner(f, corner)[0], world[1] - furnitureCorner(f, corner)[1]] : undefined;
       this.drag = { kind: "resize", id, corner, base: this._doc, moved: false, grab };
       return;
     }
     const rotateEl = target.closest("[data-rotate]");
     if (rotateEl && this.isAdmin) {
-      this.drag = { kind: "rotate", id: rotateEl.getAttribute("data-rotate")!, base: this._doc, moved: false };
+      const rotId = rotateEl.getAttribute("data-rotate")!;
+      const rf = this.floor?.furniture.find((x) => x.id === rotId);
+      if (isDevicesLayer && rf && !isElectric(rf.type)) {
+        this.drag = { kind: "pan", last: local };
+        return;
+      }
+      this.drag = { kind: "rotate", id: rotId, base: this._doc, moved: false };
       return;
     }
     const aimEl = target.closest("[data-aim]");
-    if (aimEl && this.isAdmin) {
+    if (aimEl && this.isAdmin && isDevicesLayer) {
       this.drag = { kind: "aim", entityId: aimEl.getAttribute("data-aim")!, base: this._doc, moved: false };
       return;
     }
     const furnitureEl = target.closest("[data-furniture]");
     if (furnitureEl && !target.closest("[data-vertex], [data-mid], [data-out-vertex], [data-out-mid]")) {
       const id = furnitureEl.getAttribute("data-furniture")!;
-      const now = Date.now();
-      const twice = this.lastFurnTap?.id === id && now - this.lastFurnTap.t < 400;
-      this.lastFurnTap = { id, t: now };
       const f = this.floor.furniture.find((m) => m.id === id);
-      if (twice && f?.group) {
-        // a double tap into a block: this one part alone
-        this.selectItem("furniture", id);
-        this._single = true;
-      } else if (!this.selection().includes(id) || this._single) {
-        this.selectItem("furniture", id);
+      if (!isDevicesLayer || (f && isElectric(f.type))) {
+        const now = Date.now();
+        const twice = this.lastFurnTap?.id === id && now - this.lastFurnTap.t < 400;
+        this.lastFurnTap = { id, t: now };
+        if (twice && f?.group) {
+          // a double tap into a block: this one part alone
+          this.selectItem("furniture", id);
+          this._single = true;
+        } else if (!this.selection().includes(id) || this._single) {
+          this.selectItem("furniture", id);
+        }
+        const set = this.selection();
+        this.drag = !this.isAdmin
+          ? { kind: "pan", last: local }
+          : set.length > 1
+            ? { kind: "furnset", ids: set, start: world, startScreen: local, base: this._doc, moved: false }
+            : { kind: "furniture", id, start: world, startScreen: local, base: this._doc, moved: false };
+        return;
       }
-      const set = this.selection();
-      this.drag = !this.isAdmin
-        ? { kind: "pan", last: local }
-        : set.length > 1
-          ? { kind: "furnset", ids: set, start: world, startScreen: local, base: this._doc, moved: false }
-          : { kind: "furniture", id, start: world, startScreen: local, base: this._doc, moved: false };
-      return;
     }
     const vertexEl = target.closest("[data-vertex]");
     const midEl = target.closest("[data-mid]");
-    if (vertexEl && this.room && this.isAdmin) {
+    if (vertexEl && this.room && this.isAdmin && !isDevicesLayer) {
       this._vertex = Number(vertexEl.getAttribute("data-vertex"));
       this.drag = { kind: "vertex", roomId: this.room.id, index: this._vertex, base: this._doc, moved: false };
       return;
     }
-    if (midEl && this.room && this.isAdmin) {
+    if (midEl && this.room && this.isAdmin && !isDevicesLayer) {
       const i = Number(midEl.getAttribute("data-mid"));
       const pts = this.room.points;
       const a = pts[i];
@@ -2044,26 +2113,26 @@ export class Fp3dEditor extends LitElement {
       return;
     }
     const wallEndEl = target.closest("[data-wall-end]");
-    if (wallEndEl && this.isAdmin) {
+    if (wallEndEl && this.isAdmin && !isDevicesLayer) {
       const [id, end] = wallEndEl.getAttribute("data-wall-end")!.split(":");
       this.drag = { kind: "wallmove", id, end: end as "a" | "b", start: world, startScreen: local, base: this._doc, moved: false };
       return;
     }
     const freeWallEl = target.closest("[data-free-wall]");
-    if (freeWallEl) {
+    if (freeWallEl && !isDevicesLayer) {
       const id = freeWallEl.getAttribute("data-free-wall")!;
       this.selectItem("wall", id);
       this.drag = this.isAdmin ? { kind: "wallmove", id, end: null, start: world, startScreen: local, base: this._doc, moved: false } : { kind: "pan", last: local };
       return;
     }
     const outBoxEl = target.closest("[data-out-box]");
-    if (outBoxEl && this.isAdmin) {
+    if (outBoxEl && this.isAdmin && !isDevicesLayer) {
       const [id, i] = outBoxEl.getAttribute("data-out-box")!.split(":");
       this.drag = { kind: "outbox", id, corner: Number(i), base: this._doc, moved: false };
       return;
     }
     const outMidEl = target.closest("[data-out-mid]");
-    if (outMidEl && this.isAdmin) {
+    if (outMidEl && this.isAdmin && !isDevicesLayer) {
       // a new corner in the middle of an outdoor area's edge, taken along with the pointer at once
       const [id, n] = outMidEl.getAttribute("data-out-mid")!.split(":");
       const i = Number(n);
@@ -2087,25 +2156,25 @@ export class Fp3dEditor extends LitElement {
       return;
     }
     const outVertexEl = target.closest("[data-out-vertex]");
-    if (outVertexEl && this.isAdmin) {
+    if (outVertexEl && this.isAdmin && !isDevicesLayer) {
       const [id, i] = outVertexEl.getAttribute("data-out-vertex")!.split(":");
       this.drag = { kind: "outvertex", id, index: Number(i), base: this._doc, moved: false };
       return;
     }
     const outdoorEl = target.closest("[data-outdoor]");
-    if (outdoorEl && !target.closest("[data-room]") && !this.roomAt(world)) {
+    if (outdoorEl && !isDevicesLayer && !target.closest("[data-room]") && !this.roomAt(world)) {
       // the drawn element is the topmost area; a smaller one under the point (a pool in the lawn) wins
       const id = this.outdoorAt(world) ?? outdoorEl.getAttribute("data-outdoor")!;
       this.selectItem("outdoor", id);
       this.drag = this.isAdmin ? { kind: "outdoor", id, start: world, startScreen: local, base: this._doc, moved: false } : { kind: "pan", last: local };
       return;
     }
-    const roomId = target.closest("[data-room]")?.getAttribute("data-room") ?? this.roomAt(world);
+    const roomId = isDevicesLayer ? null : (target.closest("[data-room]")?.getAttribute("data-room") ?? this.roomAt(world));
     if (roomId) {
       if (roomId !== this._roomId) this._vertex = null;
       this.selectItem("room", roomId);
       this.drag =
-        this.isAdmin && this._tool !== "furniture"
+        this.isAdmin && !isDevicesLayer && this._tool !== "furniture"
         ? { kind: "room", roomId, start: world, startScreen: local, base: this._doc, moved: false }
         : { kind: "pan", last: local };
       return;
@@ -2148,11 +2217,13 @@ export class Fp3dEditor extends LitElement {
       case "pan":
         this._view = { ...this._view, ox: this._view.ox + local[0] - drag.last[0], oy: this._view.oy + local[1] - drag.last[1] };
         drag.last = local;
+        this.sync3dPan();
         break;
       case "tap":
         if (drag.panning || Math.hypot(local[0] - drag.startScreen[0], local[1] - drag.startScreen[1]) > 6) {
           drag.panning = true;
           this._view = { ...this._view, ox: this._view.ox + local[0] - drag.last[0], oy: this._view.oy + local[1] - drag.last[1] };
+          this.sync3dPan();
         }
         drag.last = local;
         break;
@@ -4989,14 +5060,14 @@ export class Fp3dEditor extends LitElement {
   }
 
   /** Select a room, an opening or a furniture item (only one at a time). */
-  private selectItem(kind: "room" | "opening" | "furniture" | "device" | "outdoor" | "wall", id: string | null): void {
+  private selectItem(kind: "room" | "opening" | "furniture" | "device" | "outdoor" | "wall", id: string | null, from3d = false): void {
     this._notice = null;
     // a selection made in the plan (or by a tool) opens the folded sidebar
     if (id) this._sideOpen = true;
     // something else chosen: its form sits at the top of the sidebar, which may be scrolled far down (#837: a garage
     // door "could not be selected" – its form was out of sight)
     const shown = this._openingId ? `opening:${this._openingId}` : this._furnitureId ? `furniture:${this._furnitureId}` : this._deviceId ? `device:${this._deviceId}` : this._outdoorId ? `outdoor:${this._outdoorId}` : this._wallId ? `wall:${this._wallId}` : `room:${this._roomId}`;
-    if (id && `${kind}:${id}` !== shown) void this.updateComplete.then(() => this.renderRoot.querySelector(".fp3d-side")?.scrollTo(0, 0));
+    if (id && `${kind}:${id}` !== shown) void this.updateComplete.then(() => this.renderRoot.querySelector(".fp3d-side-scroll")?.scrollTo(0, 0));
     this._outdoorId = kind === "outdoor" ? id : null;
     this._wallId = kind === "wall" ? id : null;
     this._edgeHi = null;
@@ -5013,6 +5084,62 @@ export class Fp3dEditor extends LitElement {
       this._roomId = (pl && this.roomAt([pl.x, pl.z])) ?? this._roomId;
     }
     if (kind === "opening" && id) this._roomId = this.floor?.openings.find((o) => o.id === id)?.room_id ?? this._roomId;
+    if (id && !from3d) this.focus3dItem(kind, id);
+  }
+
+  /** Compute world coordinates [x, z, y] and optional entityId for a selected item on the current floor. */
+  private itemCoords(kind: "room" | "opening" | "furniture" | "device" | "outdoor" | "wall", id: string): { x: number; z: number; y: number; entityId: string | null; radius: number } | null {
+    const floor = this.floor;
+    if (!floor) return null;
+    if (kind === "device") {
+      const pl = floor.placements.find((p) => p.entity_id === id);
+      return pl ? { x: pl.x, z: pl.z, y: pl.y ?? 1.2, entityId: pl.entity_id, radius: 4.5 } : null;
+    }
+    if (kind === "furniture") {
+      const f = floor.furniture.find((m) => m.id === id);
+      return f ? { x: f.x, z: f.z, y: mountBase(floor, f) + Math.min(f.h * 0.6, 1.5), entityId: f.entity && f.entity !== "none" ? f.entity : null, radius: 4.8 } : null;
+    }
+    if (kind === "room") {
+      const r = floor.rooms.find((x) => x.id === id);
+      if (!r || !r.points.length) return null;
+      const b = bounds(r.points);
+      return { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, y: 0.8, entityId: null, radius: 6.8 };
+    }
+    if (kind === "outdoor") {
+      const o = floor.outdoor.find((x) => x.id === id);
+      if (!o || !o.points.length) return null;
+      const b = bounds(o.points);
+      return { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, y: 0.4, entityId: null, radius: 6.5 };
+    }
+    if (kind === "wall") {
+      const w = (floor.walls ?? []).find((x) => x.id === id);
+      return w ? { x: (w.a[0] + w.b[0]) / 2, z: (w.a[1] + w.b[1]) / 2, y: 1.0, entityId: null, radius: 5.5 } : null;
+    }
+    return null;
+  }
+
+  /** Smoothly fly the side-by-side 3D camera onto the item selected in the 2D plan. */
+  private focus3dItem(kind: "room" | "opening" | "furniture" | "device" | "outdoor" | "wall", id: string): void {
+    if (!this._split || this.houseTool || !this.floor) return;
+    const pos = this.itemCoords(kind, id);
+    if (!pos) return;
+    const v3d = this.renderRoot.querySelector<HTMLElement & { focusPoint?: (floorId: string, x: number, z: number, y: number, entityId: string | null, view?: { radius?: number; phi?: number }) => void }>(".fp3d-editor-3d fp3d-view3d");
+    v3d?.focusPoint?.(this.floor.id, pos.x, pos.z, pos.y, pos.entityId, { radius: pos.radius, phi: 0.85 });
+  }
+
+  /** Center the 2D plan viewport onto the item selected in the side-by-side 3D view. */
+  private center2dItem(kind: "room" | "furniture" | "device", id: string): void {
+    const pos = this.itemCoords(kind, id);
+    const svg = this.renderRoot.querySelector<SVGSVGElement>("svg.fp3d-svg");
+    if (!pos || !svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const scale = this._view.scale;
+    this._view = {
+      ...this._view,
+      ox: rect.width / 2 - pos.x * scale,
+      oy: rect.height / 2 - pos.z * scale,
+    };
   }
 
   private get opening(): Opening | undefined {
@@ -5818,8 +5945,8 @@ export class Fp3dEditor extends LitElement {
     const close = () => ((this._toolMenu = null), (this._floorMenu = false));
     return html`<div class="fp3d-seg fp3d-seg-menu">
       <div class="fp3d-menu-wrap">
-        <button aria-haspopup="menu" aria-expanded=${open} @click=${() => ((this._toolMenu = open ? null : "floor"), (this._floorMenu = false), (this._viewMenu = false))}>
-          <span class="fp3d-menu-label">${this.t("floor_label")}</span> ${floor?.name ?? this.t("floors")} <span class="fp3d-caret">▾</span>
+        <button aria-haspopup="menu" aria-expanded=${open} title=${floor?.name ?? this.t("floors")} @click=${() => ((this._toolMenu = open ? null : "floor"), (this._floorMenu = false), (this._viewMenu = false))}>
+          <span class="fp3d-floor-btn-name">${floor?.name ?? this.t("floors")}</span> <span class="fp3d-caret">▾</span>
         </button>
         ${open
           ? html`<div class="fp3d-menu-veil" @click=${close}></div>
@@ -5890,9 +6017,27 @@ export class Fp3dEditor extends LitElement {
    * buttons of their own. Tools with choices (room, outdoor, pool) unfold them in the menu; a group's button names the
    * tool in use. Undo and redo stay, the view switches (fit, 3D beside, wall view, lock) are in a view menu.
    */
+  private setEditLayer(layer: "devices" | "decor"): void {
+    if (this._editLayer === layer) return;
+    this._editLayer = layer;
+    this._toolMenu = null;
+    this._toolOpen = null;
+    this.setTool("select");
+    if (layer === "devices") {
+      if (this.furnitureItem && !isElectric(this.furnitureItem.type)) this.selectItem("furniture", null);
+      if (this._openingId) this.selectItem("opening", null);
+      if (this._freeWallId) this.selectItem("wall", null);
+      if (this._outdoorId) this.selectItem("outdoor", null);
+      if (this._roomId) this.selectItem("room", null);
+    } else {
+      if (this._deviceId) this.selectItem("device", null);
+    }
+  }
+
   private renderToolBar(floor: Floor | undefined) {
     const admin = this.isAdmin;
     const off = !floor || !admin;
+    const isDevicesLayer = this._editLayer === "devices";
     type Choice = { label: string; on: boolean; pick: () => void };
     type Entry = { tool: Tool; label: string; choices?: () => Choice[] };
     const outdoorTypes = OUTDOOR_TYPES.filter((t) => t !== "pool");
@@ -5952,59 +6097,65 @@ export class Fp3dEditor extends LitElement {
     const close = () => ((this._toolMenu = null), (this._toolOpen = null));
     const plain = (tool: Tool, label: string) =>
       html`<button aria-pressed=${this._tool === tool} ?disabled=${off} @click=${() => (close(), this.setTool(tool))}>${label}</button>`;
-    return html`<div class="fp3d-seg fp3d-seg-menu" role="group">
+    return html`<div class="fp3d-seg fp3d-layer-switch" role="group" aria-label="编辑图层">
+        <button aria-pressed=${isDevicesLayer} title="专注布放与管理智能设备，静态陈设自动锁定为底图" @click=${() => this.setEditLayer("devices")}>智能设备</button>
+        <button aria-pressed=${!isDevicesLayer} title="编辑房间户型、门窗硬装与沙发桌椅等静态陈设" @click=${() => this.setEditLayer("decor")}>装修与陈设</button>
+      </div>
+      <div class="fp3d-seg fp3d-seg-menu" role="group">
         <button aria-pressed=${this._tool === "select"} ?disabled=${!floor} @click=${() => (close(), this.setTool("select"))}>${this.t("tool_select")}</button>
-        ${groups.map((g) => {
-          const active = g.entries.find(inEntry);
-          const open = this._toolMenu === g.id;
-          const text = active ? `${active.label}${detail(active) ? `: ${detail(active)}` : ""}` : g.label;
-          return html`<div class="fp3d-menu-wrap">
-            <button aria-pressed=${!!active} aria-haspopup="menu" aria-expanded=${open} ?disabled=${off} @click=${() => ((this._toolMenu = open ? null : g.id), (this._toolOpen = null), (this._viewMenu = false))}>
-              ${text} <span class="fp3d-caret">▾</span>
-            </button>
-            ${open
-              ? html`<div class="fp3d-menu-veil" @click=${close}></div>
-                  <div class="fp3d-menu" role="menu">
-                    ${g.entries.map((x) => {
-                      const choices = x.choices?.() ?? [];
-                      const unfolded = this._toolOpen === x.tool;
-                      return html`<button
-                          role="menuitem"
-                          class="fp3d-menu-item ${inEntry(x) ? "fp3d-menu-on" : ""}"
-                          aria-expanded=${choices.length ? unfolded : nothing}
-                          @click=${() => {
-                            if (choices.length) this._toolOpen = unfolded ? null : x.tool;
-                            else {
-                              this.setTool(x.tool);
-                              close();
-                            }
-                          }}
-                        >
-                          ${x.label}${choices.length ? html`<span class="fp3d-menu-more">${unfolded ? "▾" : "▸"}</span>` : nothing}
-                        </button>
-                        ${unfolded
-                          ? html`<div class="fp3d-menu-sub">
-                              ${choices.map(
-                                (c) =>
-                                  html`<button
-                                    class="fp3d-chip ${c.on ? "fp3d-menu-on" : ""}"
-                                    @click=${() => {
-                                      c.pick();
-                                      this._draft = [];
-                                      close();
-                                    }}
-                                  >
-                                    ${c.label}
-                                  </button>`,
-                              )}
-                            </div>`
-                          : nothing}`;
-                    })}
-                  </div>`
-              : nothing}
-          </div>`;
-        })}
-        ${plain("furniture", this.t("tool_furniture"))}
+        ${isDevicesLayer
+          ? plain("furniture", "添加设备")
+          : html`${groups.map((g) => {
+              const active = g.entries.find(inEntry);
+              const open = this._toolMenu === g.id;
+              const text = active ? `${active.label}${detail(active) ? `: ${detail(active)}` : ""}` : g.label;
+              return html`<div class="fp3d-menu-wrap">
+                <button aria-pressed=${!!active} aria-haspopup="menu" aria-expanded=${open} ?disabled=${off} @click=${() => ((this._toolMenu = open ? null : g.id), (this._toolOpen = null), (this._viewMenu = false))}>
+                  ${text} <span class="fp3d-caret">▾</span>
+                </button>
+                ${open
+                  ? html`<div class="fp3d-menu-veil" @click=${close}></div>
+                      <div class="fp3d-menu" role="menu">
+                        ${g.entries.map((x) => {
+                          const choices = x.choices?.() ?? [];
+                          const unfolded = this._toolOpen === x.tool;
+                          return html`<button
+                              role="menuitem"
+                              class="fp3d-menu-item ${inEntry(x) ? "fp3d-menu-on" : ""}"
+                              aria-expanded=${choices.length ? unfolded : nothing}
+                              @click=${() => {
+                                if (choices.length) this._toolOpen = unfolded ? null : x.tool;
+                                else {
+                                  this.setTool(x.tool);
+                                  close();
+                                }
+                              }}
+                            >
+                              ${x.label}${choices.length ? html`<span class="fp3d-menu-more">${unfolded ? "▾" : "▸"}</span>` : nothing}
+                            </button>
+                            ${unfolded
+                              ? html`<div class="fp3d-menu-sub">
+                                  ${choices.map(
+                                    (c) =>
+                                      html`<button
+                                        class="fp3d-chip ${c.on ? "fp3d-menu-on" : ""}"
+                                        @click=${() => {
+                                          c.pick();
+                                          this._draft = [];
+                                          close();
+                                        }}
+                                      >
+                                        ${c.label}
+                                      </button>`,
+                                  )}
+                                </div>`
+                              : nothing}`;
+                        })}
+                      </div>`
+                  : nothing}
+              </div>`;
+            })}
+            ${plain("furniture", "陈设库")}`}
       </div>
       <div class="fp3d-seg fp3d-seg-menu">
         <button class="fp3d-undo" ?disabled=${!this._canUndo} @click=${() => this.undo()} title=${`${this.t("undo")} (Ctrl+Z)`} aria-label=${this.t("undo")}>↶</button>
@@ -6030,7 +6181,12 @@ export class Fp3dEditor extends LitElement {
       if (last) this.pickTopic(last.key);
     };
     return html`<div class="fp3d-seg fp3d-seg-menu fp3d-seg-settings">
-      <button aria-pressed=${!!this._settingsDialog} title=${this.t("settings")} @click=${open}>⚙ <span class="fp3d-settings-word">${this.t("settings")}</span></button>
+      <button aria-pressed=${!!this._settingsDialog} title=${this.t("settings")} @click=${open}>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg><span class="fp3d-settings-word">${this.t("settings")}</span>
+      </button>
     </div>`;
   }
 
@@ -6254,11 +6410,11 @@ export class Fp3dEditor extends LitElement {
     const walls = floor ? generateWalls(floor.rooms, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior }, floor.walls ?? []) : null;
     return html`
       ${this.renderPreview()} ${this.renderWallView()} ${this.renderPartCard()} ${this.renderDiagnosticsView()} ${this.renderNews()} ${this.renderSettingsDialog()}
-      <div class="fp3d-editor ${this.narrow ? "fp3d-narrow" : ""}" style=${`--fp3d-side-w:${this._sideWidth}px`}>
+      <div class="fp3d-editor fp3d-layer-${this._editLayer} ${this.narrow ? "fp3d-narrow" : ""}" style=${`--fp3d-side-w:${this._sideWidth}px`}>
         <div class="fp3d-main">
           <div class="fp3d-toolbar">
             ${this._wallPick ? html`<div class="fp3d-pick-tip" style=${`left:${this.wallPickTip[0]}px;top:${this.wallPickTip[1]}px`} @click=${() => (this._wallPick = false)}>${this.t("hint_wall_pick")}</div>` : nothing}
-            ${this.renderFloorMenu()} ${this.renderToolBar(floor)}
+            <div class="fp3d-tool-dock">${this.renderFloorMenu()} ${this.renderToolBar(floor)}</div>
             ${walls?.warnings.length ? this.renderOverlap(floor, walls.warnings) : nothing}
           </div>
           <div class="fp3d-stage-pair ${this._split ? "fp3d-split" : ""}" style=${this._split && !this.narrow ? `--fp3d-split:${Math.round(this._splitRatio * 100)}%` : ""}>
@@ -7965,7 +8121,7 @@ export class Fp3dEditor extends LitElement {
               .roomId=${null}
               .wallMode=${"auto"}
               .explode=${false}
-              .markerMode=${"none"}
+              .markerMode=${this._editLayer === "devices" ? "all" : "none"}
               .heatMode=${"none"}
               .theme=${this._style3d}
               .packs=${this.packs}
@@ -7976,7 +8132,7 @@ export class Fp3dEditor extends LitElement {
               .furnishTypes=${null}
               .selectedFurniture=${this._wallSel}
               .selectedSet=${wset}
-              .quality=${"auto"}
+              .quality=${"high"}
               .floorThumbs=${false}
               .roomLabels=${false}
               .floorStack=${"single"}
@@ -10685,7 +10841,8 @@ export class Fp3dEditor extends LitElement {
       const [hx, hy] = this.toScreen([f.x - Math.sin(a) * reach, f.z + Math.cos(a) * reach]);
       const [fx, fy] = this.toScreen([f.x - Math.sin(a) * (f.d / 2), f.z + Math.cos(a) * (f.d / 2)]);
       const lit = isLamp(f.type) && !!f.entity && f.entity !== "none" && this.hass?.states[f.entity]?.state === "on";
-      return svg`<g data-furniture=${f.id} class=${`fp3d-furn${sel || member ? " fp3d-furn-sel" : ""}${lit ? " fp3d-furn-lit" : ""}${f.show_if?.entity && !furnitureShown(this.hass, f) ? " fp3d-furn-away" : ""}${(ENERGY_DEVICES as readonly string[]).includes(f.type) ? " fp3d-energy-item" : ""}`}>
+      const smart = isElectric(f.type);
+      return svg`<g data-furniture=${f.id} class=${`fp3d-furn ${smart ? "fp3d-furn-smart" : "fp3d-furn-decor"}${sel || member ? " fp3d-furn-sel" : ""}${lit ? " fp3d-furn-lit" : ""}${f.show_if?.entity && !furnitureShown(this.hass, f) ? " fp3d-furn-away" : ""}${(ENERGY_DEVICES as readonly string[]).includes(f.type) ? " fp3d-energy-item" : ""}`}>
         <g transform="translate(${cx} ${cy}) rotate(${f.rotation}) scale(${f.mirror ? -k : k} ${k})">
           <rect class="fp3d-furn-body" x=${-f.w / 2} y=${-f.d / 2} width=${f.w} height=${f.d} />
           <g class="fp3d-furn-sym">${furnitureSymbol(f.type, f.w, f.d)}</g>
@@ -10900,7 +11057,7 @@ export class Fp3dEditor extends LitElement {
       const cls = `fp3d-device${on ? " fp3d-device-on" : ""}${sel ? " fp3d-device-sel" : ""}`;
       return svg`${kind === "camera" ? this.renderCameraWedge(pl, sel) : nothing}<g data-device=${pl.entity_id} class=${cls} transform="translate(${x} ${y})">
         <title>${entityName(this.hass, pl.entity_id)}</title>
-        <circle r="18" class="fp3d-hit" /><circle r="12" />
+        <circle r="18" class="fp3d-hit" /><circle r="17" class="fp3d-device-ring" /><circle r="12" />
         <path d=${iconPath(kind)} transform="translate(-7.2 -7.2) scale(0.6)" />
       </g>
       ${sel && pl.locked ? svg`<text class="fp3d-lock" x=${x + 16} y=${y - 12}>🔒</text>` : nothing}`;
@@ -11113,7 +11270,8 @@ export class Fp3dEditor extends LitElement {
 
   /** A tap in the 3D pane: select there, and fold the sidebar away (the bar under the pane has the essentials). */
   private selectFrom3d(kind: "room" | "furniture" | "device", id: string | null): void {
-    this.selectItem(kind, id);
+    this.selectItem(kind, id, true);
+    if (id) this.center2dItem(kind, id);
     this._sideOpen = false;
   }
 
@@ -11176,6 +11334,21 @@ export class Fp3dEditor extends LitElement {
     ></div>`;
   }
 
+  private sideContextTitle(floor: Floor | undefined): string {
+    if (this._tool === "roof") return "屋顶设置";
+    if (this._tool === "energy") return "能源设置";
+    if (this._tool === "pool") return "泳池设置";
+    if (this._tool === "furniture") return "家具与布置";
+    if (this._tool === "measure") return "测距工具";
+    if (this.furnitureItem) return this.furnitureItem.name || "家具属性";
+    if (this.opening) return this.opening.type === "window" ? "窗户属性" : "门洞属性";
+    if (this.device) return "设备属性";
+    if (this.outdoorArea) return this.outdoorArea.name || "室外区域";
+    if (this.freeWall) return "独立墙体";
+    if (this.room) return this.room.name;
+    return floor ? "楼层属性" : this.t("floors");
+  }
+
   private renderAside(floor: Floor | undefined) {
     const folding = this._split && !this._sidePinned && !this.narrow;
     const folded = !this.narrow && (folding ? !this._sideOpen : this._sideMin);
@@ -11187,26 +11360,49 @@ export class Fp3dEditor extends LitElement {
           : nothing}
       </aside>`;
     }
-    if (!folding) return html`<aside class="fp3d-side">${this.renderSideGrip()}${this.renderPinRow()}${this.renderSide(floor)}</aside>`;
+    if (!folding) return html`<aside class="fp3d-side">${this.renderSideGrip()}${this.renderPinRow(false, floor)}<div class="fp3d-side-scroll">${this.renderSide(floor)}</div></aside>`;
     // open over the 3D pane, so the pane keeps its size
     return html`<aside class="fp3d-side fp3d-side-strip"></aside>
       <aside class="fp3d-side fp3d-side-overlay">
         ${this.renderSideGrip()}
-        ${this.renderPinRow(true)}
-        ${this.renderSide(floor)}
+        ${this.renderPinRow(true, floor)}
+        <div class="fp3d-side-scroll">${this.renderSide(floor)}</div>
       </aside>`;
   }
 
-  private renderPinRow(_overlay = false) {
+  private renderPinRow(_overlay = false, floor?: Floor) {
     if (this.narrow) return nothing;
-    const fold = html`<button class="fp3d-btn" title=${this.t("side_fold_hint")} @click=${() => this.setSideFolded(true)}>${this.t("side_close")} ›</button>`;
-    if (!this._split) return html`<div class="fp3d-pin-row">${fold}</div>`;
-    return html`<div class="fp3d-pin-row">
-      ${fold}
-      <button class="fp3d-btn" aria-pressed=${this._sidePinned} title=${this.t("side_pin_hint")} @click=${() => this.setSidePinned(!this._sidePinned)}>
-        📌 ${this.t(this._sidePinned ? "side_pinned" : "side_pin")}
-      </button>
-    </div>`;
+    const locked = !!this._doc?.settings?.lock_plan;
+    const showLock = this.isAdmin && floor && !this.room && !this.furnitureItem && !this.opening && !this.device && !this.outdoorArea && !this.freeWall && this._tool !== "furniture" && this._tool !== "roof" && this._tool !== "energy" && this._tool !== "pool";
+    const fold = html`<button class="fp3d-side-icon-btn" title=${this.t("side_fold_hint")} @click=${() => this.setSideFolded(true)}>${this.t("side_close")} ›</button>`;
+    return html`<header class="fp3d-pin-row fp3d-side-head">
+      <div class="fp3d-side-head-title">
+        <span class="fp3d-side-title-text">${this.sideContextTitle(floor)}</span>
+      </div>
+      <div class="fp3d-side-head-actions">
+        ${showLock
+          ? html`<button
+              class="fp3d-side-icon-btn ${locked ? "is-active" : ""}"
+              aria-pressed=${locked}
+              title=${this.t("lock_plan_hint")}
+              @click=${() => this.toggleLockPlan()}
+            >
+              ${locked ? "已锁定" : "锁定"}
+            </button>`
+          : nothing}
+        ${this._split
+          ? html`<button
+              class="fp3d-side-icon-btn ${this._sidePinned ? "is-active" : ""}"
+              aria-pressed=${this._sidePinned}
+              title=${this.t("side_pin_hint")}
+              @click=${() => this.setSidePinned(!this._sidePinned)}
+            >
+              ${this.t(this._sidePinned ? "side_pinned" : "side_pin")}
+            </button>`
+          : nothing}
+        ${fold}
+      </div>
+    </header>`;
   }
 
   private renderSide(floor: Floor | undefined) {
@@ -11246,14 +11442,12 @@ export class Fp3dEditor extends LitElement {
     }
     return html`
       ${admin ? nothing : html`<p class="fp3d-note">${this.t("read_only")}</p>`}
-      <section>
-        <h3>${floor ? this.t("floor_settings_of", { floor: floor.name }) : this.t("floors")}</h3>
+      <section class="fp3d-side-section">
+        <div class="fp3d-section-head">
+          <h3>基础参数</h3>
+          ${floor ? html`<span class="fp3d-section-badge">${floor.rooms.length} 间</span>` : nothing}
+        </div>
         ${floors.length ? nothing : html`<p class="fp3d-sub">${this.t("floor_none_hint")}</p>`}
-        ${admin && floor
-          ? html`<button class="fp3d-btn" aria-pressed=${!!this._doc.settings.lock_plan} title=${this.t("lock_plan_hint")} @click=${() => this.toggleLockPlan()}>
-              ${this.t(this._doc.settings.lock_plan ? "plan_unlock" : "plan_lock")}
-            </button>`
-          : nothing}
         ${floor
           ? html`<div class="fp3d-form">
               <label class="fp3d-field fp3d-wide"
@@ -11261,64 +11455,15 @@ export class Fp3dEditor extends LitElement {
                 <input .value=${floor.name} ?disabled=${!admin} @change=${(e: Event) => this.updateFloor({ name: (e.target as HTMLInputElement).value })}
               /></label>
               ${this.len(this.t("elevation"), floor.elevation, (v) => this.updateFloor({ elevation: v }))}
-              ${admin
-                ? html`<div class="fp3d-field fp3d-wide fp3d-shift" title=${this.t("floor_shift_hint")}>
-                    <span>${this.t("floor_shift")}</span>
-                    <!-- which way each number moves the floor (#894): the plan's x to the right, z downwards -->
-                    <label class="fp3d-shift-axis"
-                      >${this.t("floor_shift_x")}
-                      <input type="number" step="0.05" .value=${String(this._shiftX)} @change=${(e: Event) => (this._shiftX = Number((e.target as HTMLInputElement).value) || 0)}
-                    /></label>
-                    <label class="fp3d-shift-axis"
-                      >${this.t("floor_shift_z")}
-                      <input type="number" step="0.05" .value=${String(this._shiftZ)} @change=${(e: Event) => (this._shiftZ = Number((e.target as HTMLInputElement).value) || 0)}
-                    /></label>
-                    <button class="fp3d-btn" ?disabled=${!this._shiftX && !this._shiftZ} @click=${() => this.shiftFloor(this._shiftX, this._shiftZ)}>${this.t("floor_shift_apply")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_turn_hint")} @click=${() => void this.turnFloor()}>${this.t("floor_turn")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_start_view_hint")} @click=${() => this.rememberFloorView()}>${this.t("floor_start_view")}</button>
-                    ${floor.start_view ? html`<button class="fp3d-btn" title=${this.t("floor_start_view_reset")} @click=${() => this.updateFloor({ start_view: null })}>↺</button>` : nothing}
-                    <label class="fp3d-check fp3d-wide" title=${this.t("floor_shift_all_hint")}
-                      ><input type="checkbox" .checked=${this._shiftAll} @change=${(ev: Event) => (this._shiftAll = (ev.target as HTMLInputElement).checked)} />
-                      ${this.t("floor_shift_all")}</label
-                    >
-                  </div>`
-                : nothing}
               ${this.len(this.t("height"), floor.height, (v) => this.updateFloor({ height: Math.max(1, v) }), 0.05, 1)}
-              ${Object.keys(this.hass?.floors ?? {}).length
-                ? html`<label class="fp3d-field fp3d-wide"
-                    >${this.t("ha_floor")}
-                    <select ?disabled=${!admin} @change=${(e: Event) => this.updateFloor({ ha_floor: (e.target as HTMLSelectElement).value || null })}>
-                      <option value="" ?selected=${!floor.ha_floor}>${this.t("no_ha_floor")}</option>
-                      ${Object.values(this.hass?.floors ?? {})
-                        .filter((f) => f.floor_id === floor.ha_floor || !floors.some((x) => x.ha_floor === f.floor_id))
-                        .map((f) => html`<option value=${f.floor_id} ?selected=${f.floor_id === floor.ha_floor}>${f.name}</option>`)}
-                    </select></label
-                  >`
-                : nothing}
               ${admin && this.unplacedAreas(floor).length
                 ? html`<div class="fp3d-actions fp3d-wide">
-                    <button class="fp3d-btn fp3d-primary" title=${this.t("area_rooms_hint")} @click=${() => this.addAreaRooms(floor)}>
+                    <button class="fp3d-btn fp3d-primary fp3d-btn-full" title=${this.t("area_rooms_hint")} @click=${() => this.addAreaRooms(floor)}>
                       ${this.t("area_rooms", { n: this.unplacedAreas(floor).length })}
                     </button>
                   </div>`
                 : nothing}
-              ${admin
-                ? html`<div class="fp3d-actions fp3d-wide">
-                    <button class="fp3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(1)}>${this.t("move_up")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(-1)}>${this.t("move_down")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_copy_hint")} @click=${() => this.duplicateFloor()}>${this.t("floor_copy")}</button>
-                    <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteFloor()}>${this.t("delete_floor")}</button>
-                  </div>
-                  <div class="fp3d-actions fp3d-wide">
-                    <button class="fp3d-btn" title=${this.t("gaps_hint")} ?disabled=${floor.rooms.length < 2} @click=${() => this.closeFloorGaps()}>
-                      ${this.t("gaps_close")}
-                    </button>
-                    <button class="fp3d-btn" title=${this.t("straighten_hint")} ?disabled=${!floor.rooms.length} @click=${() => this.straightenFloor()}>
-                      ${this.t("straighten")}
-                    </button>
-                  </div>
-                  ${this._notice ? html`<p class="fp3d-sub fp3d-wide fp3d-notice">${this._notice}</p>` : nothing}`
-                : nothing}
+              ${this._notice ? html`<p class="fp3d-sub fp3d-wide fp3d-notice">${this._notice}</p>` : nothing}
             </div>`
           : nothing}
       </section>
@@ -11339,7 +11484,71 @@ export class Fp3dEditor extends LitElement {
             : floor
               ? this.renderRoomList(floor)
               : nothing}
-      ${this.renderHelpLinks()}
+      ${floor && admin
+        ? html`<details class="fp3d-side-group">
+              <summary><span>空间变换与视角</span></summary>
+              <div class="fp3d-group-body">
+                <div class="fp3d-shift-grid" title=${this.t("floor_shift_hint")}>
+                  <label class="fp3d-field"
+                    >${this.t("floor_shift_x")}
+                    <input type="number" step="0.05" .value=${String(this._shiftX)} @change=${(e: Event) => (this._shiftX = Number((e.target as HTMLInputElement).value) || 0)}
+                  /></label>
+                  <label class="fp3d-field"
+                    >${this.t("floor_shift_z")}
+                    <input type="number" step="0.05" .value=${String(this._shiftZ)} @change=${(e: Event) => (this._shiftZ = Number((e.target as HTMLInputElement).value) || 0)}
+                  /></label>
+                </div>
+                <div class="fp3d-btn-grid">
+                  <button class="fp3d-btn" ?disabled=${!this._shiftX && !this._shiftZ} @click=${() => this.shiftFloor(this._shiftX, this._shiftZ)}>
+                    ${this.t("floor_shift_apply")}
+                  </button>
+                  <button class="fp3d-btn" title=${this.t("floor_turn_hint")} @click=${() => void this.turnFloor()}>${this.t("floor_turn")}</button>
+                </div>
+                <div class="fp3d-view-row">
+                  <button class="fp3d-btn fp3d-btn-full" title=${this.t("floor_start_view_hint")} @click=${() => this.rememberFloorView()}>
+                    ${this.t("floor_start_view")}
+                  </button>
+                  ${floor.start_view
+                    ? html`<button class="fp3d-btn fp3d-btn-square" title=${this.t("floor_start_view_reset")} @click=${() => this.updateFloor({ start_view: null })}>↺</button>`
+                    : nothing}
+                </div>
+                <label class="fp3d-check" title=${this.t("floor_shift_all_hint")}
+                  ><input type="checkbox" .checked=${this._shiftAll} @change=${(ev: Event) => (this._shiftAll = (ev.target as HTMLInputElement).checked)} />
+                  <span>${this.t("floor_shift_all")}</span></label
+                >
+              </div>
+            </details>
+            <details class="fp3d-side-group">
+              <summary><span>楼层管理与校准</span></summary>
+              <div class="fp3d-group-body">
+                ${Object.keys(this.hass?.floors ?? {}).length
+                  ? html`<label class="fp3d-field"
+                      >${this.t("ha_floor")}
+                      <select ?disabled=${!admin} @change=${(e: Event) => this.updateFloor({ ha_floor: (e.target as HTMLSelectElement).value || null })}>
+                        <option value="" ?selected=${!floor.ha_floor}>${this.t("no_ha_floor")}</option>
+                        ${Object.values(this.hass?.floors ?? {})
+                          .filter((f) => f.floor_id === floor.ha_floor || !floors.some((x) => x.ha_floor === f.floor_id))
+                          .map((f) => html`<option value=${f.floor_id} ?selected=${f.floor_id === floor.ha_floor}>${f.name}</option>`)}
+                      </select></label
+                    >`
+                  : nothing}
+                <div class="fp3d-btn-grid">
+                  <button class="fp3d-btn" title=${this.t("gaps_hint")} ?disabled=${floor.rooms.length < 2} @click=${() => this.closeFloorGaps()}>
+                    ${this.t("gaps_close")}
+                  </button>
+                  <button class="fp3d-btn" title=${this.t("straighten_hint")} ?disabled=${!floor.rooms.length} @click=${() => this.straightenFloor()}>
+                    ${this.t("straighten")}
+                  </button>
+                </div>
+                <div class="fp3d-btn-grid fp3d-btn-grid-3">
+                  <button class="fp3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(1)}>${this.t("move_up")}</button>
+                  <button class="fp3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(-1)}>${this.t("move_down")}</button>
+                  <button class="fp3d-btn" title=${this.t("floor_copy_hint")} @click=${() => this.duplicateFloor()}>${this.t("floor_copy")}</button>
+                </div>
+                <button class="fp3d-btn fp3d-danger fp3d-btn-full" @click=${() => this.deleteFloor()}>${this.t("delete_floor")}</button>
+              </div>
+            </details>`
+        : nothing}
       ${admin && SHOW_PRESENCE ? this.renderPresenceSettings() : nothing}
       ${floor && admin ? this.renderBackgroundForm(floor) : nothing}
     `;
@@ -11358,17 +11567,23 @@ export class Fp3dEditor extends LitElement {
 
   private renderRoomList(floor: Floor) {
     if (!floor.rooms.length) return nothing;
-    return html`<section>
-      <h3>${this.t("rooms")}</h3>
+    return html`<section class="fp3d-side-section">
+      <div class="fp3d-section-head">
+        <h3>${this.t("rooms")}</h3>
+        <span class="fp3d-section-badge">${floor.rooms.length}</span>
+      </div>
       <div class="fp3d-room-list">
         ${floor.rooms.map(
-          (r, i) => html`<div class="fp3d-row fp3d-dev-row">
+          (r, i) => html`<div class="fp3d-row fp3d-dev-row fp3d-room-item">
             <button class="fp3d-row fp3d-room-btn" @click=${() => this.selectItem("room", r.id)}>
-              <span>${r.name}</span><span class="fp3d-muted">${this.area(polygonArea(r.points))}</span>
+              <span class="fp3d-room-name">${r.name}</span>
+              <span class="fp3d-room-area">${this.area(polygonArea(r.points))}</span>
             </button>
             ${this.isAdmin && floor.rooms.length > 1
-              ? html`<button class="fp3d-pin" title=${this.t("room_order_up")} ?disabled=${i === 0} @click=${() => this.moveRoom(r.id, -1)}>↑</button>
-                  <button class="fp3d-pin" title=${this.t("room_order_down")} ?disabled=${i === floor.rooms.length - 1} @click=${() => this.moveRoom(r.id, 1)}>↓</button>`
+              ? html`<div class="fp3d-room-order">
+                  <button class="fp3d-pin" title=${this.t("room_order_up")} ?disabled=${i === 0} @click=${() => this.moveRoom(r.id, -1)}>↑</button>
+                  <button class="fp3d-pin" title=${this.t("room_order_down")} ?disabled=${i === floor.rooms.length - 1} @click=${() => this.moveRoom(r.id, 1)}>↓</button>
+                </div>`
               : nothing}
           </div>`,
         )}
@@ -11396,109 +11611,142 @@ export class Fp3dEditor extends LitElement {
     const admin = this.isAdmin;
     const rect = isAxisRect(room.points);
     const b = bounds(room.points);
-    return html`<section>
-      <div class="fp3d-h3row"><h3>${this.t("room")}</h3>${this.fixButton("room", room.id)}</div>
-      <button class="fp3d-btn fp3d-wv-open" title=${this.t("wall_view_open")} @click=${() => this.openRoomWalls(room)}>▦ ${this.t("wall_view_room")}</button>
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
-          >${this.t("room_name")}
-          <input .value=${room.name} ?disabled=${!admin} @change=${(e: Event) => this.updateRoom({ name: (e.target as HTMLInputElement).value })}
-        /></label>
-        ${room.label_offset && admin
-          ? html`<button class="fp3d-btn fp3d-wide" title=${this.t("room_label_move")} @click=${() => this.updateRoom({ label_offset: null })}>⌖ ${this.t("room_label_reset")}</button>`
-          : nothing}
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(room.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateRoom({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
-        /></label>
-        <label class="fp3d-field fp3d-wide"
-          >${this.t("area")}
-          <select ?disabled=${!admin} @change=${(e: Event) => this.setArea((e.target as HTMLSelectElement).value)}>
-            <option value="" ?selected=${!room.area_id}>${this.t("no_area")}</option>
-            ${areas.map((a) => html`<option value=${a.area_id} ?selected=${a.area_id === room.area_id}>${a.name}</option>`)}
-          </select></label
-        >
-        ${this.entitySelect(
-          this.t("room_cleaning"),
-          room.cleaning ?? null,
-          undefined,
-          this.entityOptions((id) => /^(script|button|input_button|scene|automation)\./.test(id)),
-          (v) => this.updateRoom({ cleaning: v === "none" ? null : v }),
-        )}
-        <p class="fp3d-sub fp3d-wide">${this.t("room_cleaning_hint")}</p>
-        <label class="fp3d-field fp3d-wide"
-          >${this.t("material")}
-          <select ?disabled=${!admin} @change=${(e: Event) => this.updateRoom({ floor_material: (e.target as HTMLSelectElement).value })}>
-            ${FLOOR_MATERIALS.map((m) => html`<option value=${m} ?selected=${m === room.floor_material}>${this.t(`mat_${m}` as I18nKey)}</option>`)}
-          </select></label
-        >
-        ${rect
-          ? html`${this.len(this.t("x"), b.x0, (v) => this.setRect("x", v))} ${this.len(this.t("z"), b.z0, (v) => this.setRect("z", v))}
-            ${this.len(this.t("width"), b.x1 - b.x0, (v) => this.setRect("w", v), 0.01, 0.05)}
-            ${this.len(this.t("depth"), b.z1 - b.z0, (v) => this.setRect("d", v), 0.01, 0.05)}`
-          : nothing}
-      </div>
-      <div class="fp3d-form">
-        <label class="fp3d-field" title=${this.t("room_ceiling_hint")}
-          >${unitLabel(this.t("room_ceiling"), this.unit)}
-          <input
-            type=${this.unit === "imperial" ? "text" : "number"}
-            step="0.05"
-            min="1"
-            placeholder=${this.floor ? this.lenValue(this.floor.height) : ""}
-            .value=${room.ceiling_height != null ? this.lenValue(room.ceiling_height) : ""}
-            ?disabled=${!admin}
-            @change=${(e: Event) => {
-              const raw = (e.target as HTMLInputElement).value.trim();
-              const v = raw === "" ? null : this.readLen(raw);
-              this.updateRoom({ ceiling_height: v === null || v <= 0 ? null : Math.min(30, Math.max(1, v)) });
-            }}
-        /></label>
-        <p class="fp3d-sub fp3d-wide">${this.t("room_ceiling_hint")}</p>
-      </div>
-      <div class="fp3d-actions">
-        <button class="fp3d-btn" title=${this.t("room_start_view_hint")} ?disabled=${!admin} @click=${() => this.rememberRoomView()}>${this.t("room_start_view")}</button>
-        ${room.start_view ? html`<button class="fp3d-btn" title=${this.t("room_start_view_reset")} ?disabled=${!admin} @click=${() => this.updateRoom({ start_view: null })}>↺</button>` : nothing}
-      </div>
-      <p class="fp3d-sub" title=${this.t("room_area_net_hint")}>${this.t("room_area_net", { a: this.area(polygonArea(room.points)), n: this.area(netRoomArea(room, this.floor!, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior })) })}</p>
-      <p class="fp3d-sub fp3d-room-id">${this.t("room_id")} <code title=${this.t("license_copy")} @click=${() => void navigator.clipboard?.writeText(room.id).catch(() => undefined)}>${room.id}</code></p>
-      ${this.renderEdgeHeights(room)} ${this.renderRoomClimate(room)} ${this.renderRoomOpenings(room)}
-      <details class="fp3d-points" ?open=${!rect}>
-        <summary>${this.t("points")} (${room.points.length})</summary>
-        ${room.points.map(
-          (p, i) => html`<div class="fp3d-point ${i === this._vertex ? "fp3d-point-sel" : ""}">
-            <span class="fp3d-muted">${i + 1}</span>
-            ${this.len(this.t("x"), p[0], (v) => this.setPoint(i, 0, v))} ${this.len(this.t("z"), p[1], (v) => this.setPoint(i, 1, v))}
-            ${admin
-              ? html`<button class="fp3d-btn" title=${this.t("delete_point")} ?disabled=${room.points.length <= 3} @click=${() => this.deleteVertex(i)}>
-                  ×
-                </button>`
+    const gross = this.area(polygonArea(room.points));
+    const net = this.area(netRoomArea(room, this.floor!, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior }));
+    const isDecor = this._editLayer === "decor";
+    return html`<section class="fp3d-side-section">
+        <div class="fp3d-section-head">
+          <div class="fp3d-h3row">
+            <h3>房间信息</h3>
+            <span class="fp3d-section-badge">${gross}</span>
+          </div>
+          ${this.fixButton("room", room.id)}
+        </div>
+        <div class="fp3d-form">
+          <label class="fp3d-field fp3d-wide"
+            >${this.t("room_name")}
+            <input .value=${room.name} ?disabled=${!admin} @change=${(e: Event) => this.updateRoom({ name: (e.target as HTMLInputElement).value })}
+          /></label>
+          <label class="fp3d-field"
+            >${this.t("area")}
+            <select ?disabled=${!admin} @change=${(e: Event) => this.setArea((e.target as HTMLSelectElement).value)}>
+              <option value="" ?selected=${!room.area_id}>${this.t("no_area")}</option>
+              ${areas.map((a) => html`<option value=${a.area_id} ?selected=${a.area_id === room.area_id}>${a.name}</option>`)}
+            </select></label
+          >
+          <label class="fp3d-field"
+            >${this.t("material")}
+            <select ?disabled=${!admin} @change=${(e: Event) => this.updateRoom({ floor_material: (e.target as HTMLSelectElement).value })}>
+              ${FLOOR_MATERIALS.map((m) => html`<option value=${m} ?selected=${m === room.floor_material}>${this.t(`mat_${m}` as I18nKey)}</option>`)}
+            </select></label
+          >
+        </div>
+        <div class="fp3d-room-meta" title=${this.t("room_area_net_hint")}>
+          <span>净面积 ${net}</span>
+          <code title=${this.t("license_copy")} @click=${() => void navigator.clipboard?.writeText(room.id).catch(() => undefined)}>${room.id}</code>
+        </div>
+      </section>
+      <details class="fp3d-side-group" ?open=${isDecor}>
+        <summary><span>空间尺寸与视角</span></summary>
+        <div class="fp3d-group-body">
+          <div class="fp3d-form">
+            ${rect
+              ? html`${this.len(this.t("x"), b.x0, (v) => this.setRect("x", v))} ${this.len(this.t("z"), b.z0, (v) => this.setRect("z", v))}
+                ${this.len(this.t("width"), b.x1 - b.x0, (v) => this.setRect("w", v), 0.01, 0.05)}
+                ${this.len(this.t("depth"), b.z1 - b.z0, (v) => this.setRect("d", v), 0.01, 0.05)}`
               : nothing}
-          </div>`,
-        )}
+            <label class="fp3d-field fp3d-wide" title=${this.t("room_ceiling_hint")}
+              >${unitLabel(this.t("room_ceiling"), this.unit)}
+              <input
+                type=${this.unit === "imperial" ? "text" : "number"}
+                step="0.05"
+                min="1"
+                placeholder=${this.floor ? this.lenValue(this.floor.height) : ""}
+                .value=${room.ceiling_height != null ? this.lenValue(room.ceiling_height) : ""}
+                ?disabled=${!admin}
+                @change=${(e: Event) => {
+                  const raw = (e.target as HTMLInputElement).value.trim();
+                  const v = raw === "" ? null : this.readLen(raw);
+                  this.updateRoom({ ceiling_height: v === null || v <= 0 ? null : Math.min(30, Math.max(1, v)) });
+                }}
+            /></label>
+          </div>
+          <div class="fp3d-btn-grid">
+            <button class="fp3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openRoomWalls(room)}>查看墙面</button>
+            <div class="fp3d-view-row">
+              <button class="fp3d-btn fp3d-btn-full" title=${this.t("room_start_view_hint")} ?disabled=${!admin} @click=${() => this.rememberRoomView()}>设为起始视图</button>
+              ${room.start_view
+                ? html`<button class="fp3d-btn fp3d-btn-square" title=${this.t("room_start_view_reset")} ?disabled=${!admin} @click=${() => this.updateRoom({ start_view: null })}>↺</button>`
+                : nothing}
+            </div>
+          </div>
+          ${room.label_offset && admin
+            ? html`<button class="fp3d-btn fp3d-btn-full" title=${this.t("room_label_move")} @click=${() => this.updateRoom({ label_offset: null })}>⌖ ${this.t("room_label_reset")}</button>`
+            : nothing}
+          ${admin
+            ? html`<div class="fp3d-btn-grid">
+                <button class="fp3d-btn fp3d-primary" @click=${() => (this._packages = !this._packages)}>${this.t("pkg_open")}</button>
+                <button class="fp3d-btn" @click=${() => this.openSpotForm(room)}>${this.t("spots_place")}</button>
+                <button class="fp3d-btn" @click=${() => this.duplicateRoom()}>${this.t("duplicate")}</button>
+                <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteRoom()}>${this.t("delete")}</button>
+              </div>`
+            : nothing}
+          ${this._spots ? this.renderSpotForm(room) : nothing}
+          ${this._packages
+            ? html`<div class="fp3d-packages">
+                ${PACKAGES.map(
+                  (p) => html`<button class="fp3d-btn" @click=${() => this.applyPackage(room, p)}>
+                    <b>${this.t(`pkg_${p}` as I18nKey)}</b><span>${this.t(`pkg_${p}_desc` as I18nKey)}</span>
+                  </button>`,
+                )}
+                <p class="fp3d-sub">${this.t("pkg_hint")}</p>
+              </div>`
+            : nothing}
+        </div>
       </details>
-      ${admin
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn fp3d-primary" @click=${() => (this._packages = !this._packages)}>${this.t("pkg_open")}</button>
-            <button class="fp3d-btn" @click=${() => this.openSpotForm(room)}>${this.t("spots_place")}</button>
-            <button class="fp3d-btn" @click=${() => this.duplicateRoom()}>${this.t("duplicate")}</button>
-            <button class="fp3d-btn" title=${this.t("room_card_hint")} @click=${() => this.roomCard(room)}>🖥 ${this.t("room_card")}</button>
-            <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteRoom()}>${this.t("delete")}</button>
-          </div>`
-        : nothing}
-      ${this.renderModuleRoomFields(room)}
-      ${this._spots ? this.renderSpotForm(room) : nothing}
-      ${this._packages
-        ? html`<div class="fp3d-packages">
-            ${PACKAGES.map(
-              (p) => html`<button class="fp3d-btn" @click=${() => this.applyPackage(room, p)}>
-                <b>${this.t(`pkg_${p}` as I18nKey)}</b><span>${this.t(`pkg_${p}_desc` as I18nKey)}</span>
-              </button>`,
+      <details class="fp3d-side-group">
+        <summary><span>墙面、门窗与角点</span></summary>
+        <div class="fp3d-group-body">
+          ${this.renderEdgeHeights(room)}
+          ${this.renderRoomOpenings(room)}
+          <details class="fp3d-points" ?open=${!rect}>
+            <summary>${this.t("points")} (${room.points.length})</summary>
+            ${room.points.map(
+              (p, i) => html`<div class="fp3d-point ${i === this._vertex ? "fp3d-point-sel" : ""}">
+                <span class="fp3d-muted">${i + 1}</span>
+                ${this.len(this.t("x"), p[0], (v) => this.setPoint(i, 0, v))} ${this.len(this.t("z"), p[1], (v) => this.setPoint(i, 1, v))}
+                ${admin
+                  ? html`<button class="fp3d-btn" title=${this.t("delete_point")} ?disabled=${room.points.length <= 3} @click=${() => this.deleteVertex(i)}>
+                      ×
+                    </button>`
+                  : nothing}
+              </div>`,
             )}
-            <p class="fp3d-sub">${this.t("pkg_hint")}</p>
-          </div>`
-        : nothing}
-    </section>`;
+          </details>
+        </div>
+      </details>
+      <details class="fp3d-side-group">
+        <summary><span>语音、环境与清洁联动</span></summary>
+        <div class="fp3d-group-body">
+          <div class="fp3d-form">
+            <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
+              >${this.t("aliases")}
+              <input type="text" maxlength="240" .value=${(room.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateRoom({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
+            /></label>
+            <div class="fp3d-wide" title=${this.t("room_cleaning_hint")}>
+              ${this.entitySelect(
+                this.t("room_cleaning"),
+                room.cleaning ?? null,
+                undefined,
+                this.entityOptions((id) => /^(script|button|input_button|scene|automation)\./.test(id)),
+                (v) => this.updateRoom({ cleaning: v === "none" ? null : v }),
+              )}
+            </div>
+          </div>
+          ${this.renderRoomClimate(room)}
+          ${this.renderModuleRoomFields(room)}
+        </div>
+      </details>`;
   }
 
   /** Adds the furniture of a room package (lamps link to the room's lights automatically). */
@@ -12057,8 +12305,16 @@ export class Fp3dEditor extends LitElement {
   private renderFurnitureForm(f: Furniture) {
     if (this.selection().length > 1) return this.renderBlockForm();
     const admin = this.isAdmin;
-    return html`<section>
-      <div class="fp3d-h3row"><h3>${f.name || this.t("furniture")}</h3>${this.fixButton("furniture", f.id)}</div>
+    const smart = isElectric(f.type);
+    return html`<section class="fp3d-side-section">
+      <div class="fp3d-section-head">
+        <div class="fp3d-h3row">
+          <h3>${f.name || this.t("furniture")}</h3>
+          <span class="fp3d-section-badge ${smart ? "is-smart" : ""}">${smart ? "智能设备" : "静态陈设"}</span>
+        </div>
+        ${this.fixButton("furniture", f.id)}
+      </div>
+      ${!smart ? html`<p class="fp3d-sub fp3d-decor-note">仅作户型空间与位置参考，不作为智能控制项。</p>` : nothing}
       ${f.group
         ? html`<p class="fp3d-sub fp3d-block-note">▣ ${this.t("block_part")} <button class="fp3d-link" @click=${() => {
             this._single = false;
@@ -12070,10 +12326,12 @@ export class Fp3dEditor extends LitElement {
           >${this.t("furn_name")}
           <input type="text" maxlength="60" .value=${f.name ?? ""} ?disabled=${!admin} placeholder=${this.t(`furn_${f.type}` as I18nKey) === `furn_${f.type}` ? "" : this.t(`furn_${f.type}` as I18nKey)} @change=${(e: Event) => this.updateFurniture({ name: (e.target as HTMLInputElement).value.trim() || null })} />
         </label>
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(f.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateFurniture({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
-        /></label>
+        ${smart
+          ? html`<label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
+              >${this.t("aliases")}
+              <input type="text" maxlength="240" .value=${(f.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateFurniture({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
+            /></label>`
+          : nothing}
         ${f.name
           ? html`<label class="fp3d-check fp3d-wide"
               ><input type="checkbox" .checked=${!!f.show_name} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ show_name: (ev.target as HTMLInputElement).checked || undefined })} />
@@ -12106,7 +12364,7 @@ export class Fp3dEditor extends LitElement {
         ${this.num(this.t("rotation"), f.rotation, (v) => this.updateFurniture({ rotation: ((v % 360) + 360) % 360 }), 1)}
         ${isLamp(f.type)
           ? nothing
-          : html`<label class="fp3d-check" title=${this.t("furn_mirror_hint")}
+          : html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_mirror_hint")}
               ><input type="checkbox" .checked=${!!f.mirror} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ mirror: (ev.target as HTMLInputElement).checked })} />
               ${this.t("furn_mirror")}</label
             >`}
@@ -12124,7 +12382,7 @@ export class Fp3dEditor extends LitElement {
               ${f.mount_y != null ? html`<button class="fp3d-btn fp3d-field-btn" ?disabled=${!admin} @click=${() => this.updateFurniture({ mount_y: null })}>${this.t("height_auto")}</button>` : nothing}`
           : nothing}
       </div>
-      ${this.renderFinish(f)} ${this.renderLiveSlots(f)}
+      ${this.renderFinish(f)} ${smart ? this.renderLiveSlots(f) : nothing}
       ${f.type === "stairs" ? html`<p class="fp3d-sub">${this.t("stairs_hint")}</p>` : nothing}
       ${f.type === "stairs_u" ? html`<p class="fp3d-sub">${this.t("stairs_u_hint")}</p>` : nothing}
       ${f.type === "stairwell"
@@ -12157,24 +12415,24 @@ export class Fp3dEditor extends LitElement {
             >
           </div>`
         : nothing}
-      ${isElectric(f.type) ? this.renderFurnitureLinks(f) : !NO_STATE_TYPES.has(f.type) ? html`<div class="fp3d-form fp3d-links">${this.renderStateLinks(f)}</div>` : nothing} ${GANG_TYPES.has(f.type) ? this.renderGangsForm(f) : nothing} ${TECH_TYPES.has(f.type) ? this.renderTechForm(f) : nothing} ${f.type === "parking" ? this.renderParkingForm(f) : nothing} ${f.type === "neon_sign" ? this.renderSignForm(f) : nothing} ${f.type === "waste_bin" || f.type === "mailbox" ? this.renderHouseholdForm(f) : this.renderHouseholdExtras(f)}
-      ${this.renderShowIf(f)}
-      ${this.renderModuleFurnitureFields(f)}
-      ${f.type.startsWith("pack:mastershort.vehicles:") && this.isAdmin
-        ? html`<section>
-            <p class="fp3d-sub">${this.t("vehicle_to_spot_hint")}</p>
-            <div class="fp3d-actions"><button class="fp3d-btn fp3d-primary" @click=${() => this.vehicleToSpot(f)}>🅿 ${this.t("vehicle_to_spot")}</button></div>
-          </section>`
+      ${smart
+        ? html`${this.renderFurnitureLinks(f)}
+            ${GANG_TYPES.has(f.type) ? this.renderGangsForm(f) : nothing}
+            ${TECH_TYPES.has(f.type) ? this.renderTechForm(f) : nothing}
+            ${f.type === "neon_sign" ? this.renderSignForm(f) : nothing}
+            ${this.renderShowIf(f)}
+            ${this.renderModuleFurnitureFields(f)}`
         : nothing}
       ${admin
-        ? html`<div class="fp3d-actions">
+        ? html`<div class="fp3d-btn-grid">
             <button class="fp3d-btn" @click=${() => this.rotateFurniture(-90)}>${this.t("rotate_left")}</button>
             <button class="fp3d-btn" @click=${() => this.rotateFurniture(90)}>${this.t("rotate_right")}</button>
-            <button class="fp3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openWallViewFor(f)}>▦ ${this.t("wall_view")}</button>
-            ${f.entity && f.entity !== "none" && f.type !== "parking" ? html`<button class="fp3d-btn" title=${this.t("as_device_hint")} @click=${() => this.furnitureToDevice(f)}>${this.t("as_device")}</button>` : nothing}
             <button class="fp3d-btn" @click=${() => this.duplicateFurniture()}>${this.t("duplicate")}</button>
             <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteFurniture()}>${this.t("delete")}</button>
           </div>
+          ${smart && f.entity && f.entity !== "none" && f.type !== "parking"
+            ? html`<button class="fp3d-btn fp3d-btn-full" title=${this.t("as_device_hint")} @click=${() => this.furnitureToDevice(f)}>${this.t("as_device")}</button>`
+            : nothing}
           ${this.renderMultiToggle()}`
         : nothing}
     </section>`;
@@ -14402,7 +14660,7 @@ export class Fp3dEditor extends LitElement {
             .roomId=${null}
             .wallMode=${"auto"}
             .explode=${false}
-            .markerMode=${"none"}
+            .markerMode=${this._editLayer === "devices" ? "all" : "none"}
             .heatMode=${"none"}
             .theme=${sel}
             .packs=${this.packs}
@@ -14413,7 +14671,7 @@ export class Fp3dEditor extends LitElement {
             .petsOn=${false}
             .ghostOn=${false}
             .sunFx=${false}
-            .quality=${"auto"}
+            .quality=${"high"}
             .floorThumbs=${false}
             .roomLabels=${false}
             .floorStack=${"single"}
@@ -15028,7 +15286,7 @@ export class Fp3dEditor extends LitElement {
       .fp3d-editor {
         position: relative;
         display: grid;
-        grid-template-columns: 1fr var(--fp3d-side-w, 320px);
+        grid-template-columns: 1fr var(--fp3d-side-w, 336px);
         height: 100%;
         min-height: 0;
       }
@@ -15036,38 +15294,54 @@ export class Fp3dEditor extends LitElement {
         grid-template-columns: 1fr 52px;
       }
       .fp3d-side-strip {
-        padding: 10px 6px;
+        padding: 66px 6px 12px;
         gap: 8px;
         align-items: center;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
       }
       .fp3d-strip-btn {
-        width: 40px;
-        height: 40px;
-        border: 1px solid var(--fp3d-line);
+        width: 38px;
+        height: 38px;
+        border: 1px solid rgba(255, 255, 255, 0.8);
         border-radius: 12px;
-        background: var(--fp3d-chrome);
+        background: rgba(255, 255, 255, 0.72);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(0, 0, 0, 0.06);
         color: var(--fp3d-text);
-        font-size: 18px;
+        font-size: 16px;
         cursor: pointer;
+        transition: background-color 160ms ease, transform 140ms ease;
+      }
+      .fp3d-strip-btn:hover {
+        background: rgba(255, 255, 255, 0.95);
+      }
+      .fp3d-strip-btn:active {
+        transform: scale(0.95);
       }
       .fp3d-strip-hot {
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent);
+        border-color: rgba(29, 29, 31, 0.22);
+        color: var(--fp3d-text);
       }
       .fp3d-side-overlay {
         position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: min(var(--fp3d-side-w, 340px), 60%);
+        top: 64px;
+        right: 14px;
+        bottom: 16px;
+        margin: 0 !important;
+        width: min(var(--fp3d-side-w, 344px), 60%);
         /* open over the 3D pane: above the toolbar too, so its buttons never sit on the sidebar's */
         z-index: 30;
-        box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+        border-radius: 22px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 18px 48px rgba(0, 0, 0, 0.14);
       }
       .fp3d-pin-row {
         display: flex;
+        align-items: center;
+        justify-content: space-between;
         gap: 8px;
-        justify-content: flex-end;
       }
       .fp3d-3d-size {
         display: inline-flex;
@@ -15099,24 +15373,85 @@ export class Fp3dEditor extends LitElement {
         height: auto;
       }
       .fp3d-main {
+        position: relative;
         /* nothing of the plan column reaches over the sidebar (its menus still hang down) */
         overflow-x: clip;
-        display: grid;
-        grid-template-rows: auto 1fr;
-        /* the column never grows with a wide toolbar (that would push the plan under the sidebar) */
-        grid-template-columns: minmax(0, 1fr);
+        display: flex;
+        flex-direction: column;
         min-height: 0;
         min-width: 0;
       }
       .fp3d-toolbar {
-        position: relative;
+        position: absolute;
+        top: 64px;
+        left: 16px;
+        right: 16px;
         /* its menus open over the plan below */
         z-index: 20;
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
         align-items: center;
-        padding: 10px 12px;
+        padding: 0;
+        pointer-events: none;
+      }
+      .fp3d-main:has(.fp3d-split) > .fp3d-toolbar {
+        right: auto;
+        max-width: calc(var(--fp3d-split, 55%) - 24px);
+      }
+      .fp3d-floor-btn-name {
+        display: inline-block;
+        max-width: 88px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        vertical-align: bottom;
+      }
+      .fp3d-toolbar > * {
+        pointer-events: auto;
+      }
+      .fp3d-tool-dock {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px;
+        max-width: 100%;
+        padding: 3px 6px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.68);
+        -webkit-backdrop-filter: saturate(180%) blur(24px);
+        backdrop-filter: saturate(180%) blur(24px);
+        border: 1px solid rgba(255, 255, 255, 0.82);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 8px 28px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
+      }
+      .fp3d-tool-dock > .fp3d-seg {
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        padding: 0 4px;
+        border-radius: 0;
+        position: relative;
+      }
+      .fp3d-tool-dock > .fp3d-seg + .fp3d-seg::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 1px;
+        height: 16px;
+        background: rgba(0, 0, 0, 0.09);
+      }
+      .fp3d-tool-dock > .fp3d-layer-switch {
+        background: rgba(0, 0, 0, 0.045);
+        border-radius: 999px;
+        padding: 2px;
+        margin: 0 4px;
+      }
+      .fp3d-tool-dock > .fp3d-layer-switch::before {
+        display: none;
       }
       .fp3d-pick-tip {
         position: absolute;
@@ -15255,6 +15590,8 @@ export class Fp3dEditor extends LitElement {
         min-width: 0;
       }
       .fp3d-stage-pair {
+        flex: 1;
+        height: 100%;
         display: flex;
         min-height: 0;
         min-width: 0;
@@ -15291,9 +15628,13 @@ export class Fp3dEditor extends LitElement {
       }
       .fp3d-3d-walls {
         position: absolute;
-        top: 10px;
-        left: 10px;
-        z-index: 3;
+        top: 64px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 15;
+        background: rgba(255, 255, 255, 0.66);
+        border: 1px solid rgba(255, 255, 255, 0.82);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 8px 28px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
       }
       .fp3d-style-studio {
         display: grid;
@@ -15593,26 +15934,330 @@ export class Fp3dEditor extends LitElement {
         left: 0;
         top: 0;
         bottom: 0;
-        width: 8px;
+        width: 7px;
         cursor: col-resize;
         touch-action: none;
-        z-index: 2;
+        z-index: 4;
+        transition: background-color 180ms ease;
       }
       .fp3d-side-grip:hover {
-        background: linear-gradient(90deg, rgba(55, 224, 255, 0.35), transparent);
+        background: linear-gradient(90deg, rgba(29, 29, 31, 0.14), transparent);
       }
       .fp3d-side {
-        border-left: 1px solid rgba(0, 0, 0, 0.08);
-        background: rgba(247, 248, 250, 0.92);
-        -webkit-backdrop-filter: saturate(180%) blur(32px);
-        backdrop-filter: saturate(180%) blur(32px);
-        box-shadow: -8px 0 32px rgba(0, 0, 0, 0.08);
-        overflow-y: auto;
-        padding: 14px 16px 24px;
+        margin: 64px 14px 16px 6px;
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.82);
+        background: rgba(255, 255, 255, 0.68);
+        -webkit-backdrop-filter: saturate(180%) blur(26px);
+        backdrop-filter: saturate(180%) blur(26px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 16px 44px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.04);
+        overflow: hidden;
+        padding: 0;
         display: flex;
         flex-direction: column;
-        gap: 18px;
         min-height: 0;
+      }
+      .fp3d-side-head {
+        flex: none;
+        padding: 12px 14px 11px 16px;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+        background: rgba(255, 255, 255, 0.56);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+      }
+      .fp3d-side-head-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .fp3d-side-title-text {
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        color: var(--fp3d-text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .fp3d-side-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: none;
+      }
+      .fp3d-side-icon-btn {
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--fp3d-muted);
+        background: rgba(255, 255, 255, 0.68);
+        border: 1px solid rgba(0, 0, 0, 0.09);
+        border-radius: 999px;
+        padding: 4px 10px;
+        min-height: 28px;
+        cursor: pointer;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 140ms ease;
+      }
+      .fp3d-side-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.96);
+        color: var(--fp3d-text);
+        border-color: rgba(0, 0, 0, 0.16);
+      }
+      .fp3d-side-icon-btn:active {
+        transform: scale(0.97);
+      }
+      .fp3d-side-icon-btn.is-active,
+      .fp3d-side-icon-btn[aria-pressed="true"] {
+        background: rgba(255, 255, 255, 0.96);
+        color: var(--fp3d-text);
+        font-weight: 600;
+        border-color: rgba(29, 29, 31, 0.22);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.07), inset 0 1px 0 #ffffff;
+      }
+      .fp3d-side-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 14px 16px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
+      }
+      .fp3d-side-scroll::-webkit-scrollbar {
+        width: 5px;
+      }
+      .fp3d-side-scroll::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .fp3d-side-scroll::-webkit-scrollbar-thumb {
+        background: rgba(0, 0, 0, 0.15);
+        border-radius: 999px;
+      }
+      .fp3d-side-scroll::-webkit-scrollbar-thumb:hover {
+        background: rgba(0, 0, 0, 0.28);
+      }
+      .fp3d-side-section {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+      }
+      .fp3d-side-section:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+      }
+      .fp3d-section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .fp3d-section-head h3 {
+        margin: 0;
+      }
+      .fp3d-section-badge {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--fp3d-muted);
+        background: rgba(0, 0, 0, 0.05);
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-variant-numeric: tabular-nums;
+      }
+      .fp3d-section-badge.is-smart {
+        color: #16a34a;
+        background: rgba(22, 163, 74, 0.1);
+      }
+      .fp3d-decor-note {
+        margin: -2px 0 2px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: rgba(0, 0, 0, 0.035);
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--fp3d-muted);
+      }
+      .fp3d-room-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11.5px;
+        color: var(--fp3d-muted);
+        padding-top: 2px;
+      }
+      .fp3d-room-meta code {
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.05);
+        color: var(--fp3d-text);
+        cursor: pointer;
+      }
+      .fp3d-side-group,
+      .fp3d-side details.fp3d-section {
+        border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+        padding-bottom: 14px;
+      }
+      .fp3d-side-group:last-child,
+      .fp3d-side details.fp3d-section:last-child {
+        border-bottom: none;
+      }
+      .fp3d-side-group > summary,
+      .fp3d-side details.fp3d-section > summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 2px;
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--fp3d-text);
+        cursor: pointer;
+        user-select: none;
+        transition: color 150ms ease;
+      }
+      .fp3d-side-group > summary::-webkit-details-marker,
+      .fp3d-side details.fp3d-section > summary::-webkit-details-marker {
+        display: none;
+      }
+      .fp3d-side-group > summary::after,
+      .fp3d-side details.fp3d-section > summary::after {
+        content: "›";
+        font-size: 15px;
+        line-height: 1;
+        color: var(--fp3d-muted);
+        transform: rotate(0deg);
+        transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .fp3d-side-group[open] > summary::after,
+      .fp3d-side details.fp3d-section[open] > summary::after {
+        transform: rotate(90deg);
+      }
+      .fp3d-group-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-top: 10px;
+      }
+      .fp3d-shift-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .fp3d-btn-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .fp3d-btn-grid-3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .fp3d-view-row {
+        display: flex;
+        gap: 6px;
+        align-items: stretch;
+      }
+      .fp3d-btn-full {
+        width: 100%;
+        flex: 1;
+        justify-content: center;
+      }
+      .fp3d-btn-square {
+        width: 34px;
+        padding: 0;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      /* 侧边栏内控件统一精修（遵循浅色液态玻璃规范） */
+      .fp3d-side .fp3d-field {
+        gap: 5px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--fp3d-muted);
+      }
+      .fp3d-side .fp3d-field input:not([type="range"]):not([type="color"]):not([type="checkbox"]),
+      .fp3d-side .fp3d-field select {
+        height: 34px;
+        box-sizing: border-box;
+        width: 100%;
+        font-size: 13px;
+        padding: 6px 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        background: rgba(255, 255, 255, 0.78);
+        color: var(--fp3d-text);
+        box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.02);
+        transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+      }
+      .fp3d-side .fp3d-field input:not([type="range"]):not([type="color"]):not([type="checkbox"]):focus,
+      .fp3d-side .fp3d-field select:focus {
+        outline: none;
+        border-color: rgba(29, 29, 31, 0.42);
+        background: rgba(255, 255, 255, 0.96);
+        box-shadow: 0 0 0 3px rgba(29, 29, 31, 0.06);
+      }
+      .fp3d-side .fp3d-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        font-size: 12.5px;
+        font-weight: 500;
+        min-height: 34px;
+        padding: 6px 11px;
+        border-radius: 10px;
+        border: 1px solid rgba(0, 0, 0, 0.09);
+        background: rgba(255, 255, 255, 0.76);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(0, 0, 0, 0.03);
+        color: var(--fp3d-text);
+      }
+      .fp3d-side .fp3d-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.96);
+        border-color: rgba(0, 0, 0, 0.18);
+      }
+      .fp3d-side .fp3d-btn:disabled {
+        opacity: 0.42;
+        cursor: not-allowed;
+      }
+      .fp3d-side .fp3d-btn.fp3d-danger {
+        color: var(--fp3d-danger);
+        background: rgba(217, 48, 37, 0.06);
+        border-color: rgba(217, 48, 37, 0.18);
+        box-shadow: none;
+      }
+      .fp3d-side .fp3d-btn.fp3d-danger:hover:not(:disabled) {
+        background: rgba(217, 48, 37, 0.12);
+        border-color: rgba(217, 48, 37, 0.34);
+      }
+      .fp3d-side .fp3d-btn.fp3d-primary {
+        background: var(--fp3d-text);
+        color: #ffffff;
+        border-color: transparent;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+      }
+      .fp3d-side .fp3d-btn.fp3d-primary:hover:not(:disabled) {
+        background: #2c2c2e;
+      }
+      .fp3d-side .fp3d-back {
+        width: 100%;
+        justify-content: flex-start;
+        margin-bottom: 4px;
+        background: rgba(255, 255, 255, 0.62);
+        color: var(--fp3d-muted);
+      }
+      .fp3d-side .fp3d-back:hover {
+        color: var(--fp3d-text);
       }
       /* the grip's containing block; the overlay keeps its absolute position (#658: "position: relative" on
          every side bar made the unpinned bar a third grid cell, which pushed the plan and the 3D pane aside) */
@@ -15628,8 +16273,7 @@ export class Fp3dEditor extends LitElement {
       summary {
         margin: 0 0 8px;
         font-size: 11.5px;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
+        letter-spacing: 0.02em;
         color: var(--fp3d-muted);
         font-weight: 600;
       }
@@ -15654,30 +16298,100 @@ export class Fp3dEditor extends LitElement {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 10px;
-        margin-top: 10px;
+        margin-top: 0;
       }
       .fp3d-wide {
         grid-column: 1 / -1;
       }
       .fp3d-room-list {
-        display: grid;
-        gap: 2px;
+        display: flex;
+        flex-direction: column;
+        background: rgba(255, 255, 255, 0.54);
+        border: 1px solid rgba(255, 255, 255, 0.78);
+        border-radius: 14px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 4px rgba(0, 0, 0, 0.03);
+        overflow: hidden;
       }
       .fp3d-row {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         gap: 8px;
         font: inherit;
         color: var(--fp3d-text);
         background: none;
         border: none;
-        border-bottom: 1px solid var(--fp3d-line);
-        padding: 9px 2px;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+        padding: 9px 10px;
         cursor: pointer;
         text-align: left;
+        transition: background-color 140ms ease, color 140ms ease;
+      }
+      .fp3d-row:last-child {
+        border-bottom: none;
       }
       .fp3d-row:hover {
-        color: var(--fp3d-accent);
+        background: rgba(255, 255, 255, 0.72);
+        color: var(--fp3d-text);
+      }
+      .fp3d-room-item {
+        padding: 0 6px 0 0;
+      }
+      .fp3d-room-item .fp3d-room-btn {
+        padding: 9px 10px 9px 12px;
+        border-bottom: none;
+        background: transparent;
+      }
+      .fp3d-room-item .fp3d-room-btn:hover {
+        background: transparent;
+      }
+      .fp3d-room-name {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--fp3d-text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .fp3d-room-area {
+        font-size: 12px;
+        color: var(--fp3d-muted);
+        font-variant-numeric: tabular-nums;
+        flex: none;
+      }
+      .fp3d-room-order {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex: none;
+      }
+      .fp3d-room-order .fp3d-pin {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 6px;
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--fp3d-muted);
+        transition: background-color 140ms ease, color 140ms ease;
+      }
+      .fp3d-room-order .fp3d-pin:hover:not(:disabled) {
+        background: rgba(0, 0, 0, 0.06);
+        color: var(--fp3d-text);
+      }
+      .fp3d-room-order .fp3d-pin:disabled {
+        opacity: 0.24;
+        cursor: default;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .fp3d-side-icon-btn,
+        .fp3d-strip-btn,
+        .fp3d-side-group > summary::after,
+        .fp3d-side details.fp3d-section > summary::after {
+          transition: none;
+        }
       }
       .fp3d-finish {
         margin: 6px 0;
@@ -16769,7 +17483,7 @@ export class Fp3dEditor extends LitElement {
         margin: 2px 0;
       }
       .fp3d-seg-settings {
-        margin-left: auto;
+        margin-left: 0;
       }
       .fp3d-menu-right {
         right: 0;
@@ -17549,6 +18263,118 @@ export class Fp3dEditor extends LitElement {
       .fp3d-tool-roof [data-free-wall],
       .fp3d-tool-roof [data-outdoor] {
         pointer-events: none;
+      }
+      /* 双层编辑隔离：智能设备层（devices）与装修陈设层（decor） */
+      .fp3d-layer-devices .fp3d-furn-decor {
+        opacity: 0.22;
+        filter: grayscale(1);
+        pointer-events: none;
+        transition: opacity 200ms ease, filter 200ms ease;
+      }
+      .fp3d-layer-devices [data-vertex],
+      .fp3d-layer-devices [data-mid],
+      .fp3d-layer-devices .fp3d-label-grip {
+        display: none;
+      }
+      .fp3d-layer-devices [data-opening],
+      .fp3d-layer-devices [data-free-wall],
+      .fp3d-layer-devices [data-outdoor] {
+        pointer-events: none;
+      }
+      .fp3d-device-ring {
+        display: none;
+        fill: none;
+        pointer-events: none;
+      }
+      .fp3d-layer-devices .fp3d-furn-smart {
+        cursor: grab;
+      }
+      .fp3d-layer-devices .fp3d-furn-smart .fp3d-furn-body {
+        fill: #f59e0b;
+        stroke: #d97706;
+        stroke-width: 0.06;
+        animation: fp3d-smart-body-blink 1.2s ease-in-out infinite;
+      }
+      .fp3d-layer-devices .fp3d-furn-smart.fp3d-furn-lit .fp3d-furn-body {
+        fill: #f59e0b;
+        stroke: #b45309;
+        stroke-width: 0.065;
+      }
+      .fp3d-layer-devices .fp3d-furn-smart:hover .fp3d-furn-body {
+        animation: none;
+        fill-opacity: 0.55;
+        stroke-opacity: 1;
+      }
+      .fp3d-layer-devices .fp3d-furn-smart.fp3d-furn-sel .fp3d-furn-body {
+        animation: none;
+        fill: #f59e0b;
+        fill-opacity: 0.5;
+        stroke: #1d1d1f;
+        stroke-width: 0.065;
+      }
+      .fp3d-layer-devices .fp3d-device {
+        cursor: grab;
+      }
+      .fp3d-layer-devices .fp3d-device .fp3d-device-ring {
+        display: inline;
+        stroke: #f59e0b;
+        stroke-width: 3;
+        animation: fp3d-ring-blink 1.2s ease-in-out infinite;
+      }
+      .fp3d-layer-devices .fp3d-device.fp3d-device-on .fp3d-device-ring {
+        stroke: #16a34a;
+        stroke-width: 3.2;
+      }
+      .fp3d-layer-devices .fp3d-device circle:not(.fp3d-hit):not(.fp3d-device-ring) {
+        stroke: #ffffff;
+        stroke-width: 2.2;
+      }
+      .fp3d-layer-devices .fp3d-device.fp3d-device-on circle:not(.fp3d-hit):not(.fp3d-device-ring) {
+        fill: #16a34a;
+        stroke: #ffffff;
+        stroke-width: 2.4;
+      }
+      .fp3d-layer-devices .fp3d-device.fp3d-device-sel circle:not(.fp3d-hit):not(.fp3d-device-ring) {
+        stroke: #1d1d1f;
+        stroke-width: 3;
+      }
+      @keyframes fp3d-smart-body-blink {
+        0%, 100% {
+          fill-opacity: 0.1;
+          stroke-opacity: 0.35;
+        }
+        50% {
+          fill-opacity: 0.62;
+          stroke-opacity: 1;
+        }
+      }
+      @keyframes fp3d-ring-blink {
+        0%, 100% {
+          opacity: 0.12;
+          stroke-width: 2;
+        }
+        50% {
+          opacity: 1;
+          stroke-width: 4.5;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .fp3d-layer-devices .fp3d-furn-smart .fp3d-furn-body,
+        .fp3d-layer-devices .fp3d-device .fp3d-device-ring {
+          animation: none;
+        }
+      }
+      .fp3d-layer-decor [data-device],
+      .fp3d-layer-decor .fp3d-wedge {
+        opacity: 0.26;
+        pointer-events: none;
+        transition: opacity 200ms ease;
+      }
+      .fp3d-layer-decor .fp3d-furn-decor {
+        transition: opacity 200ms ease;
+      }
+      .fp3d-layer-switch {
+        background: rgba(255, 255, 255, 0.64);
       }
       .fp3d-dev-area {
         margin: 10px 0 2px;

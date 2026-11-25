@@ -302,6 +302,7 @@ export class Fp3dView3d extends LitElement {
     flows: { attribute: false },
     holograms: { attribute: false },
     furnish: { type: Boolean },
+    highlightSmart: { type: Boolean },
     surfaceGrab: { attribute: false },
     furnishTypes: { attribute: false },
     trail: { type: Boolean },
@@ -473,6 +474,7 @@ export class Fp3dView3d extends LitElement {
   private declare _holoShow: boolean;
   /** Furnishing: furniture and lamps are dragged in 3D (admins, panel only). */
   declare furnish: boolean;
+  declare highlightSmart: boolean;
   /** Editor: moves solar fields and roof windows with rays from the camera (null: none). */
   declare surfaceGrab: SurfaceGrab | null;
   /** Editor: only these furniture types can be moved in 3D (null: all). */
@@ -1101,6 +1103,7 @@ export class Fp3dView3d extends LitElement {
       this.viewer.setZoomScope(this.zoomScope === "room" ? "room" : "all");
       this.viewer.setAccent(this.accent ?? null);
       this.viewer.setFurnishMode(this.furnish);
+      this.viewer.setHighlightSmart(!!this.highlightSmart);
       this.viewer.setSurfaceGrab(this.surfaceGrab ?? null);
       this.viewer.setFurnishTypes(this.furnishTypes ?? null);
       this.viewer.setAnchorCallback((i, x, y, on, scale, facing) => this.placeHolo(i, x, y, on, scale, facing));
@@ -1253,6 +1256,7 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("accent")) v.setAccent(this.accent ?? null);
     if (changed.has("surfaceGrab")) v.setSurfaceGrab(this.surfaceGrab ?? null);
     if (changed.has("furnishTypes")) v.setFurnishTypes(this.furnishTypes ?? null);
+    if (changed.has("highlightSmart")) v.setHighlightSmart(!!this.highlightSmart);
     if (changed.has("furnish")) {
       v.setFurnishMode(this.furnish);
       this.syncDevices(true);
@@ -1935,6 +1939,49 @@ export class Fp3dView3d extends LitElement {
       if (this.findIndex?.some((it) => it.entity === target.entity) || this.floorId !== before) return;
     }
     if (target.floorId) this.jumpTo({ kind: "now", entity: target.entity ?? "", floorId: target.floorId, roomId: target.roomId ?? null });
+  }
+
+  /** Sync camera target X/Z in real time when the side-by-side 2D plan pans. */
+  panTo(x: number, z: number): void {
+    this.viewer?.panTo(x, z);
+  }
+
+  /** Fly the 3D camera to an exact floor coordinate (used when selecting an item in the 2D plan). */
+  focusPoint(floorId: string, x: number, z: number, y: number, entityId: string | null = null, view?: { radius?: number; phi?: number; theta?: number }): void {
+    this.viewer?.focus(floorId, x, z, y, entityId, view);
+  }
+
+  /** Toggle FPS-style free camera (WASD + mouse look + Alt to toggle cursor). */
+  setFreeCam(on: boolean, onState?: (active: boolean, locked: boolean) => void): void {
+    this.viewer?.setFreeCam(on, onState);
+  }
+
+  /** Smoothly point and zoom the 3D camera directly onto an entity (keeping the current room panel open). */
+  focusEntity(entityId: string): void {
+    const hass = this.hass;
+    const b = this.building;
+    if (!hass || !b || !entityId) return;
+    // 1. 优先精确查找放置点或挂载了该实体的家具（灯具、家电等）
+    for (const floor of b.floors) {
+      const pl = floor.placements.find((p) => p.entity_id === entityId);
+      if (pl) {
+        this.viewer?.focus(floor.id, pl.x, pl.z, pl.y ?? 1.2, entityId, { radius: 4.0, phi: 0.85 });
+        return;
+      }
+      const furn = floor.furniture.find((m) => m.entity === entityId || m.fan === entityId || this.furnitureLinks?.get(m.id)?.entity === entityId);
+      if (furn) {
+        const y = mountBase(floor, furn) + Math.min(furn.h * 0.6, 1.5);
+        this.viewer?.focus(floor.id, furn.x, furn.z, y, entityId, { radius: 4.0, phi: 0.85 });
+        return;
+      }
+    }
+    // 2. 兜底使用全局搜索索引（含门窗/窗帘等）
+    const item = (this.findIndex ??= searchIndex(hass, b)).find((it) => it.entity === entityId);
+    if (item) {
+      this.viewer?.focus(item.floorId, item.x, item.z, item.y, entityId, { radius: 4.2, phi: 0.85 });
+      return;
+    }
+    this.showEntity(entityId);
   }
 
   private showEntity(entity: string): void {
@@ -6966,6 +7013,10 @@ export class Fp3dView3d extends LitElement {
         transition: background 2s ease;
         isolation: isolate;
       }
+      .fp3d-stage.fp3d-freecam-on > :not(canvas) {
+        visibility: hidden;
+        pointer-events: none;
+      }
       /* under everything on the stage, above the stage's own background (the stage isolates its layers) */
       .fp3d-zoom-bg {
         position: absolute;
@@ -8493,12 +8544,17 @@ export class Fp3dView3d extends LitElement {
         z-index: 6;
       }
       .fp3d-dev-found {
-        animation: fp3d-found 0.6s ease-in-out 4;
+        animation: fp3d-found 0.9s cubic-bezier(0.22, 1, 0.36, 1) 2;
       }
       @keyframes fp3d-found {
-        50% {
-          scale: 1.35;
-          filter: drop-shadow(0 0 12px var(--fp3d-accent));
+        0% {
+          box-shadow: 0 0 0 0 rgba(29, 29, 31, 0.36);
+        }
+        60% {
+          box-shadow: 0 0 0 12px rgba(29, 29, 31, 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(29, 29, 31, 0);
         }
       }
       .fp3d-legend {

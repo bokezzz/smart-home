@@ -31,7 +31,7 @@ export { FloorMap, WalkCamera, type WalkState } from "./walk.ts";
 export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, DoubleSide };
 
 export type { PipeTube };
-import { groundUnder, isCooktopZone, mountBase, packItem, packMotion, packSpinAxis, setPacks, type FurniturePack } from "../packs.ts";
+import { groundUnder, isCooktopZone, isElectric, mountBase, packItem, packMotion, packSpinAxis, setPacks, type FurniturePack } from "../packs.ts";
 import { withVehicles } from "../parking.ts";
 import { buildRoof, type RoofGeometry, type RoofWindowState } from "./roof.ts";
 import { SunFx } from "./sun-fx.ts";
@@ -756,6 +756,21 @@ export class FloorplanViewer {
     screen?: { x0: number; y0: number; fx: number; fz: number; right: [number, number]; fwd: [number, number]; perPx: number; gain: number };
   } | null = null;
   private ghost: LineSegments | null = null;
+  private smartGhost: LineSegments | null = null;
+  private highlightSmart = false;
+  private smartPulseTimer: ReturnType<typeof setTimeout> | undefined;
+  private freeCam: {
+    pos: Vector3;
+    yaw: number;
+    pitch: number;
+    keys: Set<string>;
+    onState?: (active: boolean, locked: boolean) => void;
+    onKeyDown: (e: KeyboardEvent) => void;
+    onKeyUp: (e: KeyboardEvent) => void;
+    onMouseMove: (e: MouseEvent) => void;
+    onLockChange: () => void;
+    onCanvasClick: () => void;
+  } | null = null;
   private selectedSet: string[] = [];
   private theme: Theme = "neon";
   /** The style shown (a classic look, a palette or natural materials) and its key, to skip repeats. */
@@ -1855,11 +1870,20 @@ export class FloorplanViewer {
     this.invalidate();
   }
 
+  /** Highlight all smart devices (electric furniture + placed devices) with pulsing 3D outlines. */
+  setHighlightSmart(on: boolean): void {
+    if (this.highlightSmart === on) return;
+    this.highlightSmart = on;
+    this.updateSmartGhost();
+    this.invalidate();
+  }
+
   /** Select a furniture item (wireframe box), or none. */
   selectFurniture(id: string | null): void {
     if (id && this.selectedDevice) this.selectDevice(null);
     this.selectedFurniture = id;
     this.updateGhost();
+    this.updateSmartGhost();
     this.invalidate();
   }
 
@@ -1867,6 +1891,7 @@ export class FloorplanViewer {
   selectFurnitureSet(ids: readonly string[]): void {
     this.selectedSet = [...ids];
     this.updateGhost();
+    this.updateSmartGhost();
     this.invalidate();
   }
 
@@ -2636,6 +2661,7 @@ export class FloorplanViewer {
   }
 
   dispose(): void {
+    if (this.freeCam) this.setFreeCam(false);
     this.sky.dispose();
     this.projections.dispose();
     this.disposed = true;
@@ -2712,7 +2738,7 @@ export class FloorplanViewer {
     this.slowWatch = quality === "auto" && !low ? { quality, since: performance.now(), last: 0, ms: [] } : null;
     this.applyWeather();
     this.highQuality = quality === "high";
-    const renderer = new WebGLRenderer({ antialias: !low, alpha: true, powerPreference: low ? "low-power" : "default" });
+    const renderer = new WebGLRenderer({ antialias: !low, alpha: true, powerPreference: low ? "low-power" : "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1 : quality === "high" ? 2.5 : 2));
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = SRGBColorSpace;
@@ -3466,6 +3492,7 @@ export class FloorplanViewer {
     this.buildRoofMesh();
     this.buildSunFx();
     this.updateGhost();
+    this.updateSmartGhost();
     this.styleFloors();
   }
 
@@ -5356,6 +5383,7 @@ export class FloorplanViewer {
     [g.x, g.z] = f ? clampIntoRoom(fv.floor, f, gx, gz, this.building?.settings.wall_interior ?? 0) : [gx, gz];
     g.moved = true;
     this.updateGhost();
+    this.updateSmartGhost();
     this.invalidate();
   }
 
@@ -5372,6 +5400,7 @@ export class FloorplanViewer {
     this.grab = null;
     if (g?.moved) this.options.onFurnitureMove?.(g.id, Math.round(g.x * 1000) / 1000, Math.round(g.z * 1000) / 1000);
     this.updateGhost();
+    this.updateSmartGhost();
   }
 
   /** Wireframe box around the selected item, at its drag position while it is dragged. */
@@ -5397,6 +5426,57 @@ export class FloorplanViewer {
     this.ghost.position.y = at.floor.elevation + at.y;
     this.ghost.renderOrder = 20;
     this.scene.add(this.ghost);
+  }
+
+  /** Pulsing 3D highlight outlines around every smart device & placed sensor when in the Smart Devices layer. */
+  private updateSmartGhost(): void {
+    if (this.smartGhost) {
+      this.smartGhost.geometry.dispose();
+      (this.smartGhost.material as Material).dispose();
+      this.scene.remove(this.smartGhost);
+      this.smartGhost = null;
+    }
+    if (!this.highlightSmart) return;
+    const lines = new LineBuffer();
+    const amber = new Color(0.96, 0.62, 0.04);
+    const green = new Color(0.09, 0.64, 0.29);
+    let at: FloorView | undefined;
+    for (const fv of this.floors) {
+      if (fv.o < 0.05) continue;
+      at ??= fv;
+      for (const f of fv.floor.furniture) {
+        if (!isElectric(f.type)) continue;
+        this.ghostBox(lines, fv, f, amber);
+      }
+      for (const pl of fv.floor.placements) {
+        const y = pl.y ?? 1.2;
+        const r = 0.22;
+        const x = pl.x;
+        const z = pl.z;
+        // 3D diamond beacon at the exact sensor/device coordinates (clean, no crowded text pills)
+        const c = green;
+        const top: [number, number, number] = [x, y + r, z];
+        const bot: [number, number, number] = [x, y - r, z];
+        const pts: [number, number, number][] = [
+          [x - r, y, z],
+          [x, y, z + r],
+          [x + r, y, z],
+          [x, y, z - r],
+        ];
+        for (let i = 0; i < 4; i++) {
+          const p = pts[i];
+          const q = pts[(i + 1) % 4];
+          lines.seg(p, q, c);
+          lines.seg(top, p, c);
+          lines.seg(bot, p, c);
+        }
+      }
+    }
+    if (!at) return;
+    this.smartGhost = new LineSegments(lines.geometry(), new LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.9 }));
+    this.smartGhost.position.y = at.floor.elevation + at.y;
+    this.smartGhost.renderOrder = 19;
+    this.scene.add(this.smartGhost);
   }
 
   /** The wireframe box of one piece (its front edge brighter at floor level). */
@@ -6105,6 +6185,163 @@ export class FloorplanViewer {
     if (ids.length) this.invalidate();
   }
 
+  /** Sync camera target X/Z in real time when the side-by-side 2D plan pans. */
+  panTo(x: number, z: number): void {
+    this.controls.view.target.x = x;
+    this.controls.view.target.z = z;
+    this.invalidate();
+  }
+
+  /** Enable or disable FPS-style free camera: WASD move, mouse-look via Pointer Lock, Alt toggles mouse cursor. */
+  setFreeCam(on: boolean, onState?: (active: boolean, locked: boolean) => void): void {
+    if (on === !!this.freeCam) {
+      if (on && this.freeCam && onState) this.freeCam.onState = onState;
+      return;
+    }
+    const canvas = this.renderer.domElement;
+    const isLocked = () => {
+      const root = canvas.getRootNode() as Document | ShadowRoot;
+      return root.pointerLockElement === canvas || document.pointerLockElement === canvas;
+    };
+    if (!on) {
+      const fc = this.freeCam!;
+      window.removeEventListener("keydown", fc.onKeyDown, true);
+      window.removeEventListener("keyup", fc.onKeyUp, true);
+      window.removeEventListener("mousemove", fc.onMouseMove);
+      document.removeEventListener("pointerlockchange", fc.onLockChange);
+      canvas.removeEventListener("click", fc.onCanvasClick);
+      if (isLocked()) document.exitPointerLock?.();
+      this.host.classList.remove("fp3d-freecam-on");
+      // Hand current camera pose smoothly back to OrbitControls without jumping
+      const lookDist = 6;
+      const cp = Math.cos(fc.pitch);
+      const dir = new Vector3(Math.sin(fc.yaw) * cp, Math.sin(fc.pitch), Math.cos(fc.yaw) * cp);
+      const target = fc.pos.clone().addScaledVector(dir, lookDist);
+      target.y = Math.max(0, target.y);
+      const offset = fc.pos.clone().sub(target);
+      const radius = Math.max(2, offset.length());
+      this.controls.view = {
+        target,
+        radius,
+        theta: Math.atan2(offset.x, offset.z),
+        phi: Math.max(0.15, Math.min(1.35, Math.acos(Math.max(-1, Math.min(1, offset.y / radius))))),
+      };
+      const cb = fc.onState;
+      this.freeCam = null;
+      this.labelsDirty = true;
+      cb?.(false, false);
+      this.invalidate();
+      return;
+    }
+
+    const dir = new Vector3();
+    this.camera.getWorldDirection(dir);
+    const yaw = Math.atan2(dir.x, dir.z);
+    const pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
+    const keys = new Set<string>();
+    const isTyping = (el: EventTarget | null) => {
+      const tag = (el as HTMLElement | null)?.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!(el as HTMLElement | null)?.isContentEditable;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e.target)) return;
+      if (e.key === "Alt") {
+        e.preventDefault();
+        if (isLocked()) document.exitPointerLock?.();
+        else canvas.requestPointerLock?.();
+        return;
+      }
+      if (e.key === "Escape" && !isLocked()) {
+        this.setFreeCam(false);
+        return;
+      }
+      const code = e.code;
+      if (["KeyW", "KeyA", "KeyS", "KeyD", "Space", "KeyC", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"].includes(code)) {
+        if (code === "Space") e.preventDefault();
+        keys.add(code);
+        this.invalidate();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keys.delete(e.code);
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      if (!this.freeCam || !isLocked()) return;
+      const sens = 0.0024;
+      this.freeCam.yaw -= e.movementX * sens;
+      this.freeCam.pitch = Math.max(-1.45, Math.min(1.45, this.freeCam.pitch - e.movementY * sens));
+      this.invalidate();
+    };
+    const onLockChange = () => {
+      if (!this.freeCam) return;
+      const locked = isLocked();
+      if (!locked) keys.clear();
+      this.freeCam.onState?.(true, locked);
+    };
+    const onCanvasClick = () => {
+      if (this.freeCam && !isLocked()) {
+        canvas.requestPointerLock?.();
+      }
+    };
+
+    this.freeCam = {
+      pos: this.camera.position.clone(),
+      yaw,
+      pitch,
+      keys,
+      onState,
+      onKeyDown,
+      onKeyUp,
+      onMouseMove,
+      onLockChange,
+      onCanvasClick,
+    };
+    this.host.classList.add("fp3d-freecam-on");
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("pointerlockchange", onLockChange);
+    canvas.addEventListener("click", onCanvasClick);
+    try {
+      canvas.requestPointerLock?.();
+    } catch {
+      // pointer lock may be declined outside user gesture
+    }
+    onState?.(true, isLocked());
+    this.invalidate();
+  }
+
+  private stepFreeCam(dtMs: number): boolean {
+    const fc = this.freeCam;
+    if (!fc) return false;
+    const sec = Math.min(0.05, dtMs / 1000);
+    const speed = (fc.keys.has("ShiftLeft") || fc.keys.has("ShiftRight") ? 9.0 : 4.2) * sec;
+    let fwd = 0;
+    let strafe = 0;
+    let up = 0;
+    if (fc.keys.has("KeyW")) fwd += 1;
+    if (fc.keys.has("KeyS")) fwd -= 1;
+    if (fc.keys.has("KeyD")) strafe += 1;
+    if (fc.keys.has("KeyA")) strafe -= 1;
+    if (fc.keys.has("Space") || fc.keys.has("KeyE")) up += 1;
+    if (fc.keys.has("KeyC") || fc.keys.has("KeyQ")) up -= 1;
+    const moved = fwd !== 0 || strafe !== 0 || up !== 0;
+    if (moved) {
+      const fx = Math.sin(fc.yaw);
+      const fz = Math.cos(fc.yaw);
+      const rx = -fz;
+      const rz = fx;
+      fc.pos.x += (fx * fwd + rx * strafe) * speed;
+      fc.pos.z += (fz * fwd + rz * strafe) * speed;
+      fc.pos.y = Math.max(0.3, fc.pos.y + up * speed);
+    }
+    const cp = Math.cos(fc.pitch);
+    this.camera.position.copy(fc.pos);
+    this.camera.lookAt(fc.pos.x + Math.sin(fc.yaw) * cp, fc.pos.y + Math.sin(fc.pitch), fc.pos.z + Math.cos(fc.yaw) * cp);
+    return moved;
+  }
+
   /** Fly to a point of a floor (search) and let the device there flash. */
   focus(floorId: string, x: number, z: number, y: number, entityId: string | null, view?: { radius?: number; phi?: number; theta?: number }): void {
     const fv = this.floorMap.get(floorId);
@@ -6132,7 +6369,7 @@ export class FloorplanViewer {
       this.orbitLast = now;
       orbiting = true;
     } else this.orbitLast = 0;
-    const cameraMoving = this.controls.update(now);
+    const cameraMoving = this.freeCam ? this.stepFreeCam(dt) : this.controls.update(now);
     const morphMoving = this.stepMorph(dt);
     const floorsMoving = this.stepFloors(dt) || this.stepFov(dt);
     this.stepFloorLevels();
@@ -6189,15 +6426,25 @@ export class FloorplanViewer {
     this.renderer.render(this.scene, this.camera);
     this.disposeRetired();
     // labels are placed only when the view or something on it moved (style writes cost layout)
-    if (this.viewChanged() || floorsMoving || this.labelsDirty) {
+    if (!this.freeCam && (this.viewChanged() || floorsMoving || this.labelsDirty)) {
       this.labelsDirty = false;
       this.updateLabels();
       this.sky.viewChanged();
     }
     // everything that keeps drawing (also the energy flow, effects, robots) shows in the frame rate
+    if (this.smartGhost) {
+      const mat = this.smartGhost.material as LineBasicMaterial;
+      mat.opacity = 0.22 + 0.78 * (0.5 + 0.5 * Math.sin((now / 1200) * Math.PI * 2));
+    }
     this.reportStats(now, busy);
-    this.watchSlow(now, cameraMoving || this.controls.busy);
+    if (!this.freeCam) this.watchSlow(now, cameraMoving || this.controls.busy);
     if (moving) this.invalidate();
+    if (!moving && this.smartGhost && !this.smartPulseTimer && !document.hidden) {
+      this.smartPulseTimer = setTimeout(() => {
+        this.smartPulseTimer = undefined;
+        this.invalidate();
+      }, 40);
+    }
     // tablet level: something new began to move (music, a robot, the energy flow …) – it shows for a while
     const decorNow = this.flowActive || this.solarActive || this.soundActive || this.poolActive || robotsMoving || fansTurning || this.effectFloors.size > 0;
     if (decorNow && !this.decorWas) this.lastWake = now;

@@ -121,6 +121,8 @@ export class Floorplan3dPanel extends LitElement {
     _navWrap: { state: true },
     _optsOpen: { state: true },
     _roomsOpen: { state: true },
+    _freeCam: { state: true },
+    _freeCamLocked: { state: true },
     _pinHover: { state: true },
     _accent: { state: true },
     _weather: { state: true },
@@ -221,6 +223,8 @@ export class Floorplan3dPanel extends LitElement {
   private declare _optsOpen: boolean;
   /** 右侧液态玻璃“楼层与房间”导航侧边板开关 */
   private declare _roomsOpen: boolean;
+  private declare _freeCam: boolean;
+  private declare _freeCamLocked: boolean;
   /** The pointer is on 📌: the 3D view marks the point it turns about, the middle of a saved start view (#733). */
   private declare _pinHover: boolean;
   /** Accent colour of the user's choice ("#rrggbb"), null for the stock cyan; remembered on this device. */
@@ -314,6 +318,8 @@ export class Floorplan3dPanel extends LitElement {
     this._navWrap = prefs.get("nav_wrap") === "1";
     this._optsOpen = false;
     this._roomsOpen = false;
+    this._freeCam = false;
+    this._freeCamLocked = false;
     this._pinHover = false;
     this._weather = prefs.get("weather") !== "0";
     this._director = directorOnHere();
@@ -849,24 +855,35 @@ export class Floorplan3dPanel extends LitElement {
     return html`
       <div class="fp3d-app ${(this._clean || this.phoneOn) && this._mode === "view" ? "fp3d-clean" : ""}" style=${this._accent ? `--fp3d-accent:${this._accent}` : ""}>
         ${this._micProbe && this.hass ? html`<fp3d-mic-probe .hass=${this.hass} .building=${b} @close=${() => ((this._micProbe = false), micProbeDone())}></fp3d-mic-probe>` : nothing}
-        ${(this._clean || this.phoneOn) && this._mode === "view" ? nothing : html`<header class="fp3d-header">
-          <h1>智能家居 3D</h1>
-          ${this.data.plans.length > 1 || (this.isAdmin && this.data.plans.length > 0)
-            ? html`<fp3d-plan-picker
-                .hass=${this.hass}
-                .plans=${this.data.plans}
-                .current=${this.data.planId}
-                ?admin=${this.isAdmin}
-                @plan-pick=${(e: CustomEvent<{ plan: string }>) => this.pickPlan(e.detail.plan)}
-                .alerts=${this.alertCounts()}
-                @plan-new=${() => this.openFunSettings("plans")}
-                @plan-manage=${() => this.openFunSettings("plans")}
-                @plan-overview=${() => (this._overview = true)}
-                @plan-site=${() => this.showSite()}
-                .site=${this._site}
-                .hasSite=${this.data.plans.some((p) => p.site?.on)}
-              ></fp3d-plan-picker>`
-            : nothing}
+        ${(this._clean || this.phoneOn) && this._mode === "view" ? nothing : html`<header class="fp3d-header fp3d-header-float">
+          <div class="fp3d-head-left">
+            <div class="fp3d-head-brand">
+              <span class="fp3d-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 10.5 12 3l9 7.5" />
+                  <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+                  <path d="M9.5 21v-6h5v6" />
+                </svg>
+              </span>
+              <h1>智能家居 3D</h1>
+            </div>
+            ${this.data.plans.length > 1 || (this.isAdmin && this.data.plans.length > 0)
+              ? html`<fp3d-plan-picker
+                  .hass=${this.hass}
+                  .plans=${this.data.plans}
+                  .current=${this.data.planId}
+                  ?admin=${this.isAdmin}
+                  @plan-pick=${(e: CustomEvent<{ plan: string }>) => this.pickPlan(e.detail.plan)}
+                  .alerts=${this.alertCounts()}
+                  @plan-new=${() => this.openFunSettings("plans")}
+                  @plan-manage=${() => this.openFunSettings("plans")}
+                  @plan-overview=${() => (this._overview = true)}
+                  @plan-site=${() => this.showSite()}
+                  .site=${this._site}
+                  .hasSite=${this.data.plans.some((p) => p.site?.on)}
+                ></fp3d-plan-picker>`
+              : nothing}
+          </div>
           ${this._overview
             ? html`<fp3d-plan-overview
                 .hass=${this.hass}
@@ -880,44 +897,107 @@ export class Floorplan3dPanel extends LitElement {
                 @close=${() => (this._overview = false)}
               ></fp3d-plan-overview>`
             : nothing}
-          ${this.isAdmin
-            ? html`<div class="fp3d-seg" role="tablist">
-                <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>全屋控家</button>
-                <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>空间布局</button>
-              </div>`
-            : nothing}
-          <span class="fp3d-grow"></span>
-          ${this._mode === "view" && b?.floors.some((f) => f.rooms.length)
-            ? html`<button
-                  class="fp3d-chip fp3d-rooms-trigger"
-                  aria-expanded=${this._roomsOpen}
-                  aria-pressed=${this._roomsOpen}
-                  title="打开楼层与房间导航侧边板"
-                  @click=${() => {
-                    this._roomsOpen = !this._roomsOpen;
-                    if (this._roomsOpen) this._optsOpen = false;
-                  }}
-                >
-                  ⊞ 房间导航
-                </button>
-                <button
-                  class="fp3d-opts-btn"
-                  aria-expanded=${this._optsOpen}
-                  title=${this.t("view_options")}
-                  aria-label=${this.t("view_options")}
-                  @click=${() => {
-                    this._optsOpen = !this._optsOpen;
-                    if (this._optsOpen) this._roomsOpen = false;
-                  }}
-                >
-                  ⚙
-                </button>`
-            : nothing}
-          ${this._mode === "editor" && saveState !== "idle"
-            ? html`<span class="fp3d-save fp3d-save-${saveState}">${this.t(saveState === "saving" ? "saving" : saveState === "saved" ? "saved" : "save_error")}</span>`
-            : nothing}
-          <span class="fp3d-version" title=${this.t("version_hint", { backend: this.data.backendVersion ?? "?" })}>v${this.data.frontendVersion}</span>
+          <div class="fp3d-head-center">
+            ${this.isAdmin
+              ? html`<div class="fp3d-seg fp3d-mode-seg" role="tablist">
+                  <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>全屋控家</button>
+                  <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>空间布局</button>
+                </div>`
+              : nothing}
+          </div>
+          <div class="fp3d-head-right">
+            ${this._mode === "view" && b?.floors.some((f) => f.rooms.length)
+              ? html`<div class="fp3d-head-actions">
+                  <button
+                    class="fp3d-head-btn"
+                    aria-expanded=${this._roomsOpen}
+                    aria-pressed=${this._roomsOpen}
+                    title="打开楼层与房间导航侧边板"
+                    @click=${() => {
+                      this._roomsOpen = !this._roomsOpen;
+                      if (this._roomsOpen) this._optsOpen = false;
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                    </svg>
+                    <span>房间导航</span>
+                  </button>
+                  <span class="fp3d-head-sep" aria-hidden="true"></span>
+                  <button
+                    class="fp3d-head-btn"
+                    aria-pressed=${this._freeCam}
+                    title="开启自由漫游（WASD 移动 · 鼠标转视角 · Alt 显示/隐藏鼠标）"
+                    @click=${() => {
+                      const next = !this._freeCam;
+                      if (next) {
+                        this._roomsOpen = false;
+                        this._optsOpen = false;
+                      }
+                      this.view3d()?.setFreeCam(next, (active, locked) => {
+                        this._freeCam = active;
+                        this._freeCamLocked = locked;
+                      });
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="7" />
+                      <circle cx="12" cy="12" r="2" />
+                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                    </svg>
+                    <span>漫游</span>
+                  </button>
+                  <span class="fp3d-head-sep" aria-hidden="true"></span>
+                  <button
+                    class="fp3d-head-btn fp3d-head-btn-icon"
+                    aria-expanded=${this._optsOpen}
+                    aria-pressed=${this._optsOpen}
+                    title=${this.t("view_options")}
+                    aria-label=${this.t("view_options")}
+                    @click=${() => {
+                      this._optsOpen = !this._optsOpen;
+                      if (this._optsOpen) this._roomsOpen = false;
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="4" y1="6" x2="20" y2="6" />
+                      <circle cx="9" cy="6" r="2" fill="currentColor" />
+                      <line x1="4" y1="12" x2="20" y2="12" />
+                      <circle cx="15" cy="12" r="2" fill="currentColor" />
+                      <line x1="4" y1="18" x2="20" y2="18" />
+                      <circle cx="10" cy="18" r="2" fill="currentColor" />
+                    </svg>
+                    <span>视图</span>
+                  </button>
+                </div>`
+              : nothing}
+            ${this._mode === "editor" && saveState !== "idle"
+              ? html`<span class="fp3d-save-pill fp3d-save-${saveState}">
+                  <span class="fp3d-save-dot"></span>
+                  ${this.t(saveState === "saving" ? "saving" : saveState === "saved" ? "saved" : "save_error")}
+                </span>`
+              : nothing}
+          </div>
         </header>`}
+        ${this._mode === "view" && this._freeCam
+          ? html`<div class="fp3d-freecam-hud" role="status">
+              <span class="fp3d-freecam-dot ${this._freeCamLocked ? "is-locked" : ""}"></span>
+              <span>WASD 移动 · 鼠标转视角 · Space/C 升降 · <b>Alt</b> ${this._freeCamLocked ? "显示鼠标" : "锁定视角"}</span>
+              <button
+                class="fp3d-freecam-exit"
+                @click=${() =>
+                  this.view3d()?.setFreeCam(false, (active, locked) => {
+                    this._freeCam = active;
+                    this._freeCamLocked = locked;
+                  })}
+              >
+                退出
+              </button>
+            </div>`
+          : nothing}
         ${!(this._clean || this.phoneOn) && this._mode === "view" && b?.floors.some((f) => f.rooms.length)
           ? html`<div class="fp3d-opts-backdrop ${this._optsOpen ? "fp3d-opts-open" : ""}" @click=${() => (this._optsOpen = false)}></div>
               <aside class="fp3d-view-opts ${this._optsOpen ? "fp3d-opts-open" : ""}" aria-label=${this.t("view_options")} aria-hidden=${!this._optsOpen}>
@@ -1310,6 +1390,39 @@ export class Floorplan3dPanel extends LitElement {
     e.preventDefault();
   };
 
+  /** Real-time summary for a room tile in the room navigation drawer (lights, AC, temperature, presence). */
+  private roomNavInfo(room: Room): { temp: string | null; sub: string; active: boolean } {
+    const hass = this.hass;
+    if (!hass || !room.area_id) return { temp: null, sub: "暂无设备", active: false };
+    let lightsOn = 0;
+    let acOn = false;
+    let presence = false;
+    let temp: string | null = null;
+    let total = 0;
+    for (const [id, ent] of Object.entries(hass.entities ?? {})) {
+      if (ent.area_id !== room.area_id) continue;
+      const st = hass.states?.[id];
+      if (!st) continue;
+      const dom = id.split(".")[0];
+      total++;
+      if (dom === "light" && st.state === "on") lightsOn++;
+      else if (dom === "climate") {
+        if (st.state !== "off" && st.state !== "unavailable") acOn = true;
+        if (!temp && typeof st.attributes?.current_temperature === "number") temp = `${st.attributes.current_temperature}°`;
+      } else if (dom === "sensor" && st.attributes?.device_class === "temperature" && st.state !== "unknown" && st.state !== "unavailable") {
+        temp = `${st.state}°`;
+      } else if (dom === "binary_sensor" && st.attributes?.device_class === "occupancy" && st.state === "on") {
+        presence = true;
+      }
+    }
+    const parts: string[] = [];
+    if (lightsOn > 0) parts.push(`${lightsOn} 盏灯`);
+    if (acOn) parts.push("空调中");
+    if (!parts.length && presence) parts.push("有人");
+    const sub = parts.length ? parts.join(" · ") : total > 0 ? "已关闭" : "无设备";
+    return { temp, sub, active: lightsOn > 0 || acOn };
+  }
+
   private renderView(b: Building) {
     if (!b.floors.length || !b.floors.some((f) => f.rooms.length)) {
       return html`<div class="fp3d-empty">
@@ -1338,10 +1451,27 @@ export class Floorplan3dPanel extends LitElement {
         : html`<div class="fp3d-opts-backdrop ${this._roomsOpen ? "fp3d-opts-open" : ""}" @click=${() => (this._roomsOpen = false)}></div>
           <aside class="fp3d-room-drawer ${this._roomsOpen ? "fp3d-drawer-open" : ""}" aria-label="楼层与房间导航" aria-hidden=${!this._roomsOpen}>
             <div class="fp3d-side-head">
-              <b>楼层与房间</b>
-              <button class="fp3d-side-close" aria-label="关闭" @click=${() => (this._roomsOpen = false)}>✕</button>
+              <div class="fp3d-drawer-title">
+                <b>房间导航</b>
+                <span class="fp3d-drawer-count">${b.floors.reduce((n, f) => n + f.rooms.length, 0)} 间</span>
+              </div>
+              <div class="fp3d-drawer-head-right">
+                <button
+                  class="fp3d-drawer-reset"
+                  title="回到全屋 3D 鸟瞰视角"
+                  @click=${() => {
+                    this._roomId = null;
+                    this._roomsOpen = false;
+    this._freeCam = false;
+    this._freeCamLocked = false;
+                  }}
+                >
+                  全屋总览
+                </button>
+                <button class="fp3d-side-close" aria-label="关闭" @click=${() => (this._roomsOpen = false)}>✕</button>
+              </div>
             </div>
-            <div class="fp3d-side-body">
+            <div class="fp3d-side-body fp3d-room-drawer-body">
               ${b.floors.length > 1
                 ? html`<section class="fp3d-side-sec">
                     <h4>楼层切换</h4>
@@ -1377,19 +1507,33 @@ export class Floorplan3dPanel extends LitElement {
                 return html`<section class="fp3d-side-sec">
                   <h4>${f.name}</h4>
                   <div class="fp3d-room-grid">
-                    ${rooms.map(
-                      (r) => html`<button
-                        class="fp3d-room-tile"
+                    ${rooms.map((r) => {
+                      const info = this.roomNavInfo(r);
+                      return html`<button
+                        class="fp3d-room-tile ${info.active ? "is-active" : ""}"
                         aria-pressed=${r.id === this._roomId}
                         @click=${() => {
                           if (b.floors.length > 1) this._floorId = f.id;
                           this._roomId = r.id === this._roomId ? null : r.id;
                           this._roomsOpen = false;
+    this._freeCam = false;
+    this._freeCamLocked = false;
                         }}
                       >
-                        ${r.name}
-                      </button>`,
-                    )}
+                        <div class="fp3d-room-tile-top">
+                          <span class="fp3d-room-tile-name">${r.name}</span>
+                          ${info.temp
+                            ? html`<span class="fp3d-room-tile-temp">${info.temp}</span>`
+                            : info.active
+                              ? html`<span class="fp3d-room-tile-dot"></span>`
+                              : nothing}
+                        </div>
+                        <div class="fp3d-room-tile-sub">
+                          ${info.active ? html`<span class="fp3d-room-tile-dot-sm"></span>` : nothing}
+                          <span>${info.sub}</span>
+                        </div>
+                      </button>`;
+                    })}
                   </div>
                 </section>`;
               })}
@@ -1471,6 +1615,7 @@ export class Floorplan3dPanel extends LitElement {
               class="fp3d-room-panel"
               ?collapsible=${this.phoneOn}
               @camera-look=${(e: CustomEvent<{ entity: string }>) => this.view3d()?.lookThrough(e.detail.entity)}
+              @focus-entity=${(e: CustomEvent<{ entityId: string }>) => this.view3d()?.focusEntity(e.detail.entityId)}
               .hass=${this.tt.hass(this.hass)}
               ?readOnly=${tt}
               .room=${b.floors.flatMap((f) => zonesOf(f)).find((r) => r.id === this._roomId) ?? null}
@@ -1741,26 +1886,239 @@ export class Floorplan3dPanel extends LitElement {
         }
       }
       .fp3d-app {
+        position: relative;
         display: flex;
         flex-direction: column;
         height: 100%;
         min-height: 0;
       }
       .fp3d-header {
-        display: flex;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
         align-items: center;
         gap: 12px;
-        padding: 8px 16px;
+        z-index: 30;
+      }
+      .fp3d-header-float {
+        position: absolute;
+        top: 14px;
+        left: 16px;
+        right: 16px;
+        padding: 0;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        pointer-events: none;
+      }
+      .fp3d-header-editor {
+        position: relative;
+        padding: 9px 16px;
         min-height: 54px;
-        border-bottom: 1px solid var(--fp3d-line);
-        background: var(--fp3d-chrome-solid);
+        background: rgba(255, 255, 255, 0.56);
         -webkit-backdrop-filter: var(--fp3d-glass-blur);
         backdrop-filter: var(--fp3d-glass-blur);
+        border-bottom: 1px solid rgba(0, 0, 0, 0.07);
         box-shadow: var(--fp3d-glass-specular);
-        flex-wrap: wrap;
-        /* the header's menus (the floor plan picker) open over the editor's tool bar and the 3D view below */
-        position: relative;
-        z-index: 30;
+      }
+      .fp3d-head-left,
+      .fp3d-head-center,
+      .fp3d-head-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .fp3d-head-left {
+        justify-content: flex-start;
+      }
+      .fp3d-head-center {
+        justify-content: center;
+      }
+      .fp3d-head-right {
+        justify-content: flex-end;
+      }
+      .fp3d-head-left > *,
+      .fp3d-head-center > *,
+      .fp3d-head-right > * {
+        pointer-events: auto;
+      }
+      .fp3d-head-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 38px;
+        padding: 0 14px 0 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.62);
+        -webkit-backdrop-filter: var(--fp3d-glass-blur);
+        backdrop-filter: var(--fp3d-glass-blur);
+        border: 1px solid var(--fp3d-glass-border);
+        box-shadow: var(--fp3d-glass-specular), var(--fp3d-shadow);
+      }
+      .fp3d-brand-mark {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: rgba(29, 29, 31, 0.08);
+        color: var(--fp3d-text);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+      }
+      .fp3d-mode-seg {
+        padding: 3px;
+        background: rgba(255, 255, 255, 0.60);
+      }
+      .fp3d-mode-seg button {
+        padding: 6px 18px;
+        font-size: 13px;
+        letter-spacing: -0.01em;
+      }
+      .fp3d-head-actions {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px;
+        gap: 2px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.60);
+        -webkit-backdrop-filter: var(--fp3d-glass-blur);
+        backdrop-filter: var(--fp3d-glass-blur);
+        border: 1px solid var(--fp3d-glass-border);
+        box-shadow: var(--fp3d-glass-specular), var(--fp3d-shadow);
+      }
+      .fp3d-head-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 13px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--fp3d-muted);
+        font: 500 13px var(--fp3d-font);
+        letter-spacing: -0.01em;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+      }
+      .fp3d-head-btn:hover {
+        color: var(--fp3d-text);
+        background: rgba(255, 255, 255, 0.52);
+      }
+      .fp3d-head-btn:active {
+        transform: scale(0.97);
+      }
+      .fp3d-head-btn[aria-pressed="true"] {
+        background: rgba(255, 255, 255, 0.94);
+        color: var(--fp3d-text);
+        font-weight: 600;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08), inset 0 1px 0 #ffffff;
+      }
+      .fp3d-head-sep {
+        width: 1px;
+        height: 16px;
+        background: rgba(0, 0, 0, 0.08);
+        flex: none;
+      }
+      .fp3d-save-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.65);
+        border: 1px solid var(--fp3d-glass-border);
+        box-shadow: var(--fp3d-glass-specular);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--fp3d-muted);
+      }
+      .fp3d-save-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #16a34a;
+      }
+      .fp3d-save-saving .fp3d-save-dot {
+        background: #d97706;
+      }
+      .fp3d-save-error .fp3d-save-dot {
+        background: #d93025;
+      }
+      .fp3d-freecam-hud {
+        position: absolute;
+        top: 64px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 35;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 8px 6px 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.72);
+        -webkit-backdrop-filter: saturate(180%) blur(24px);
+        backdrop-filter: saturate(180%) blur(24px);
+        border: 1px solid rgba(255, 255, 255, 0.85);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 8px 28px rgba(0, 0, 0, 0.1);
+        font-size: 12.5px;
+        color: var(--fp3d-text);
+        white-space: nowrap;
+        max-width: calc(100vw - 32px);
+      }
+      .fp3d-freecam-hud b {
+        font-weight: 600;
+      }
+      .fp3d-freecam-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #d97706;
+        flex: none;
+      }
+      .fp3d-freecam-dot.is-locked {
+        background: #16a34a;
+      }
+      .fp3d-freecam-exit {
+        height: 26px;
+        padding: 0 10px;
+        border: 1px solid rgba(0, 0, 0, 0.09);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.86);
+        color: var(--fp3d-text);
+        font: 500 12px var(--fp3d-font);
+        cursor: pointer;
+        transition: background-color 140ms ease, transform 120ms ease;
+      }
+      .fp3d-freecam-exit:hover {
+        background: #ffffff;
+      }
+      .fp3d-freecam-exit:active {
+        transform: scale(0.96);
+      }
+      @media (max-width: 820px) {
+        .fp3d-header {
+          grid-template-columns: auto auto;
+          justify-content: space-between;
+        }
+        .fp3d-head-center {
+          grid-column: 1 / -1;
+          order: 3;
+        }
+        .fp3d-head-brand h1 {
+          font-size: 14px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .fp3d-head-btn {
+          transition: none;
+        }
+        .fp3d-head-btn:active {
+          transform: none;
+        }
       }
       ha-menu-button {
         color: var(--fp3d-text);
@@ -1768,9 +2126,9 @@ export class Floorplan3dPanel extends LitElement {
       h1 {
         font-family: var(--fp3d-title-font);
         font-weight: 600;
-        font-size: 17px;
-        letter-spacing: -0.025em;
-        margin: 0 4px 0 2px;
+        font-size: 14.5px;
+        letter-spacing: -0.02em;
+        margin: 0;
         white-space: nowrap;
         color: var(--fp3d-text);
       }
@@ -2044,30 +2402,74 @@ export class Floorplan3dPanel extends LitElement {
       .fp3d-room-drawer {
         position: fixed;
         top: 66px;
-        right: 14px;
-        bottom: 14px;
+        right: 16px;
+        height: auto;
+        max-height: calc(100vh - 152px);
         z-index: 60;
-        width: min(336px, calc(100vw - 28px));
+        width: min(352px, calc(100vw - 32px));
         display: flex;
         flex-direction: column;
         border-radius: 22px;
-        background: rgba(255, 255, 255, 0.62);
-        -webkit-backdrop-filter: saturate(180%) blur(24px);
-        backdrop-filter: saturate(180%) blur(24px);
-        border: 1px solid rgba(255, 255, 255, 0.78);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 16px 44px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+        background: rgba(255, 255, 255, 0.66);
+        -webkit-backdrop-filter: saturate(180%) blur(26px);
+        backdrop-filter: saturate(180%) blur(26px);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 16px 44px rgba(0, 0, 0, 0.11), 0 2px 6px rgba(0, 0, 0, 0.04);
         color: var(--fp3d-text);
         overflow: hidden;
         opacity: 0;
         pointer-events: none;
-        transform: translate3d(28px, 0, 0) scale(0.97);
+        transform: translate3d(0, -10px, 0) scale(0.97);
         transform-origin: top right;
-        transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+        transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
       }
       .fp3d-room-drawer.fp3d-drawer-open {
         opacity: 1;
         pointer-events: auto;
         transform: translate3d(0, 0, 0) scale(1);
+      }
+      .fp3d-drawer-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .fp3d-drawer-count {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--fp3d-muted);
+        background: rgba(0, 0, 0, 0.055);
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-variant-numeric: tabular-nums;
+      }
+      .fp3d-drawer-head-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .fp3d-drawer-reset {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        background: rgba(255, 255, 255, 0.7);
+        color: var(--fp3d-muted);
+        font: 500 12px var(--fp3d-font);
+        cursor: pointer;
+        transition: background-color 150ms ease, color 150ms ease, transform 130ms ease;
+      }
+      .fp3d-drawer-reset:hover {
+        background: rgba(255, 255, 255, 0.96);
+        color: var(--fp3d-text);
+      }
+      .fp3d-drawer-reset:active {
+        transform: scale(0.96);
+      }
+      .fp3d-room-drawer-body {
+        padding: 12px 14px 16px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(0, 0, 0, 0.14) transparent;
       }
       .fp3d-floor-seg {
         width: 100%;
@@ -2084,32 +2486,78 @@ export class Floorplan3dPanel extends LitElement {
         gap: 8px;
       }
       .fp3d-room-tile {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
         font: 500 13px var(--fp3d-font);
         color: var(--fp3d-text);
-        background: rgba(255, 255, 255, 0.56);
-        border: 1px solid rgba(255, 255, 255, 0.75);
-        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.62);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        border-radius: 14px;
         padding: 10px 12px;
         text-align: left;
         cursor: pointer;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.04);
-        transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.035);
+        transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, border-color 180ms ease;
+      }
+      .fp3d-room-tile.is-active {
+        background: rgba(255, 255, 255, 0.82);
       }
       .fp3d-room-tile:hover {
-        background: rgba(255, 255, 255, 0.86);
-        box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(0, 0, 0, 0.07);
+        background: rgba(255, 255, 255, 0.94);
+        box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(0, 0, 0, 0.07);
       }
       .fp3d-room-tile:active {
         transform: scale(0.97);
       }
       .fp3d-room-tile[aria-pressed="true"] {
-        background: rgba(255, 255, 255, 0.96);
-        font-weight: 600;
-        border-color: rgba(29, 29, 31, 0.22);
+        background: rgba(255, 255, 255, 0.98);
+        border-color: rgba(29, 29, 31, 0.28);
         box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(0, 0, 0, 0.1);
+      }
+      .fp3d-room-tile-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+      }
+      .fp3d-room-tile-name {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--fp3d-text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .fp3d-room-tile-temp {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--fp3d-muted);
+        font-variant-numeric: tabular-nums;
+        flex: none;
+      }
+      .fp3d-room-tile-sub {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11.5px;
+        color: var(--fp3d-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .fp3d-room-tile-dot,
+      .fp3d-room-tile-dot-sm {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #16a34a;
+        flex: none;
+      }
+      .fp3d-room-tile-dot-sm {
+        width: 5px;
+        height: 5px;
       }
       @media (prefers-reduced-motion: reduce) {
         .fp3d-opts-btn,
@@ -2271,8 +2719,8 @@ export class Floorplan3dPanel extends LitElement {
       }
       .fp3d-room-panel {
         position: absolute;
-        top: 58px;
-        right: 14px;
+        top: 68px;
+        right: 16px;
         bottom: 14px;
         width: min(360px, calc(100% - 28px));
         display: flex;

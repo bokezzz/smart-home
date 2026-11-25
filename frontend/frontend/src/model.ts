@@ -1826,20 +1826,13 @@ export const ELECTRIC_FURNITURE = new Set<string>([
   "pool_pump",
   "pool_heat_pump",
   "pool_dosing",
-  "tv_board",
   "tv_wall",
   "neon_sign",
-  "desk",
   "fridge",
   "fridge_smart",
-  "stove",
-  "kitchen_tall",
   "dishwasher",
   "washer",
   "dryer",
-  "kitchen",
-  "island",
-  "sink",
 ]);
 
 export type FurnitureType = (typeof FURNITURE_TYPES)[number];
