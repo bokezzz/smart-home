@@ -11047,18 +11047,68 @@ export class Fp3dEditor extends LitElement {
     })}</g>`;
   }
 
+  /** 按设备类型与传感器 device_class 返回专属圆球主色与高辨识度 SVG 图标路径。 */
+  private deviceVisual(entityId: string, kind: DeviceKind): { color: string; icon: string } {
+    const dc = String(this.hass?.states?.[entityId]?.attributes?.device_class ?? "").toLowerCase();
+    const id = entityId.toLowerCase();
+    if (kind === "light") return { color: "#f59e0b", icon: iconPath("light") };
+    if (kind === "climate") return { color: "#0284c7", icon: iconPath("climate") };
+    if (kind === "cover") return { color: "#4f46e5", icon: iconPath("cover") };
+    if (kind === "fan") return { color: "#0d9488", icon: iconPath("fan") };
+    if (kind === "lock") return { color: "#7c3aed", icon: iconPath("lock") };
+    if (kind === "media") return { color: "#db2777", icon: "M9 18V6l11-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm11-2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z" };
+    if (kind === "camera") return { color: "#475569", icon: iconPath("camera") };
+    if (kind === "switch") return { color: "#6366f1", icon: iconPath("switch") };
+    if (kind === "sensor") {
+      if (dc === "temperature" || id.includes("temp")) {
+        return { color: "#ea580c", icon: "M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0zM12 11v6" };
+      }
+      if (dc === "humidity" || id.includes("humid")) {
+        return { color: "#0891b2", icon: "M12 3.5C12 3.5 6 10.2 6 14.5a6 6 0 0 0 12 0C18 10.2 12 3.5 12 3.5z" };
+      }
+      if (dc === "illuminance" || id.includes("lux")) {
+        return { color: "#ca8a04", icon: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-5v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M3 12h2m14 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" };
+      }
+      if (dc === "pm25" || dc === "pm10" || id.includes("pm25") || id.includes("co2")) {
+        return { color: "#059669", icon: "M4 10h11a3 3 0 1 0-3-3M3 14h14a3 3 0 1 1-3 3M5 18h6" };
+      }
+      if (dc === "power" || dc === "energy" || id.includes("power")) {
+        return { color: "#9333ea", icon: "M13 2L4.5 13.5H12L11 22l8.5-11.5H12L13 2z" };
+      }
+      return { color: "#0284c7", icon: iconPath("sensor") };
+    }
+    if (kind === "binary") {
+      if (dc === "smoke" || id.includes("smoke")) {
+        return { color: "#dc2626", icon: "M12 3c1.5 3 5 5.2 5 9.5a5 5 0 0 1-10 0c0-2 .8-3.8 2-5.2.2 1.6 1 2.4 2 2.7-.6-2.4-.2-4.8 1-7z" };
+      }
+      if (dc === "moisture" || id.includes("leak")) {
+        return { color: "#0369a1", icon: "M12 3.5C12 3.5 6.5 9.6 6.5 13.5a5.5 5.5 0 0 0 11 0C17.5 9.6 12 3.5 12 3.5zM4 20c2-1 4-1 6 0s4 1 6 0 2-1 4 0" };
+      }
+      if (dc === "occupancy" || dc === "motion" || id.includes("presence")) {
+        return { color: "#16a34a", icon: "M12 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM7.5 20v-4.5a4.5 4.5 0 0 1 9 0V20" };
+      }
+      if (dc === "door" || dc === "window" || id.includes("door")) {
+        return { color: "#2563eb", icon: iconPath("binary") };
+      }
+      return { color: "#475569", icon: iconPath("binary") };
+    }
+    return { color: "#3b82f6", icon: iconPath(kind) };
+  }
+
   private renderDevices(floor: Floor) {
     return svg`<g>${floor.placements.map((pl) => {
       const kind = kindOf(pl.entity_id);
       if (!kind) return nothing;
       const [x, y] = this.toScreen([pl.x, pl.z]);
-      const on = this.hass?.states[pl.entity_id]?.state === "on";
+      const raw = this.hass?.states[pl.entity_id]?.state;
+      const on = raw === "on" || raw === "open" || raw === "cool" || raw === "heat" || raw === "cleaning" || raw === "playing";
       const sel = pl.entity_id === this._deviceId;
+      const vis = this.deviceVisual(pl.entity_id, kind);
       const cls = `fp3d-device${on ? " fp3d-device-on" : ""}${sel ? " fp3d-device-sel" : ""}`;
-      return svg`${kind === "camera" ? this.renderCameraWedge(pl, sel) : nothing}<g data-device=${pl.entity_id} class=${cls} transform="translate(${x} ${y})">
+      return svg`${kind === "camera" ? this.renderCameraWedge(pl, sel) : nothing}<g data-device=${pl.entity_id} class=${cls} style="--dev-color:${vis.color}" transform="translate(${x} ${y})">
         <title>${entityName(this.hass, pl.entity_id)}</title>
-        <circle r="18" class="fp3d-hit" /><circle r="17" class="fp3d-device-ring" /><circle r="12" />
-        <path d=${iconPath(kind)} transform="translate(-7.2 -7.2) scale(0.6)" />
+        <circle r="18" class="fp3d-hit" /><circle r="17" class="fp3d-device-ring" /><circle r="13" class="fp3d-device-ball" />
+        <path d=${vis.icon} transform="translate(-7.6 -7.6) scale(0.63)" />
       </g>
       ${sel && pl.locked ? svg`<text class="fp3d-lock" x=${x + 16} y=${y - 12}>🔒</text>` : nothing}`;
     })}</g>`;
@@ -13962,100 +14012,192 @@ export class Fp3dEditor extends LitElement {
     const light = kind === "light";
     const mount = pl.mount ?? "ceiling";
     const auto = kind ? defaultHeight(kind, this.floor?.height ?? 2.5, light ? mount : null) : 1;
-    return html`<section>
-      <div class="fp3d-h3row"><h3>${this.t("device")}</h3>${this.fixButton("device", pl.entity_id)}</div>
-      <p class="fp3d-dev-title">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d=${kind ? iconPath(kind) : ""} />
-        </svg>
-        ${entityName(this.hass, pl.entity_id)}
-      </p>
-      <div class="fp3d-form">
-        ${light
-          ? html`<label class="fp3d-field fp3d-wide"
-              >${this.t("lamp_mount")}
-              <select ?disabled=${!admin} @change=${(e: Event) => this.updateDevice({ mount: (e.target as HTMLSelectElement).value as LampMount, y: null })}>
-                ${(["ceiling", "floor", "table", "wall"] as const).map((m) => html`<option value=${m} ?selected=${m === mount}>${this.t(`lamp_${m}`)}</option>`)}
-              </select></label
-            >
-            ${this.glowScaleField(pl.glow_scale, (v) => this.updateDevice({ glow_scale: v }))}`
-          : kind === "camera"
+    const st = this.hass?.states?.[pl.entity_id];
+    const domainLabel: Record<string, string> = {
+      light: "智能照明",
+      climate: "空调暖通",
+      cover: "电动窗帘",
+      fan: "新风净化",
+      lock: "智能门锁",
+      vacuum: "扫拖机器人",
+      media_player: "影音设备",
+      switch: "智能家电",
+      sensor: "环境传感",
+      binary_sensor: "安防传感",
+      camera: "安防摄像",
+    };
+    const domainKey = pl.entity_id.split(".")[0];
+    const typeText = domainLabel[domainKey] ?? this.t("device");
+    const rawState = st?.state;
+    const stateText =
+      rawState === "on"
+        ? "已开启"
+        : rawState === "off"
+          ? "已关闭"
+          : rawState === "open"
+            ? "已打开"
+            : rawState === "closed"
+              ? "已关闭"
+              : rawState === "cool"
+                ? `制冷 ${st?.attributes?.temperature ?? ""}℃`
+                : rawState === "heat"
+                  ? `制热 ${st?.attributes?.temperature ?? ""}℃`
+                  : rawState === "locked"
+                    ? "已上锁"
+                    : rawState === "unlocked"
+                      ? "已解锁"
+                      : rawState === "docked"
+                        ? "已回充"
+                        : rawState === "cleaning"
+                          ? "清扫中"
+                          : rawState === "playing"
+                            ? "播放中"
+                            : rawState === "paused"
+                              ? "已暂停"
+                              : rawState && rawState !== "unknown" && rawState !== "unavailable"
+                                ? `${rawState}${st?.attributes?.unit_of_measurement ?? ""}`
+                                : "";
+    const activeState = rawState === "on" || rawState === "open" || rawState === "cool" || rawState === "heat" || rawState === "cleaning" || rawState === "playing";
+    const vis = kind ? this.deviceVisual(pl.entity_id, kind) : { color: "#3b82f6", icon: "" };
+    const rot = pl.rotation ?? 0;
+    const stepRot = (delta: number) => this.updateDevice({ rotation: (((rot + delta) % 360) + 360) % 360 });
+    return html`<div class="fp3d-dev-panel">
+      <div class="fp3d-dev-hero">
+        <div class="fp3d-dev-badge" style="background:${vis.color};color:#ffffff">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d=${vis.icon} />
+          </svg>
+        </div>
+        <div class="fp3d-dev-meta">
+          <div class="fp3d-dev-name" title=${entityName(this.hass, pl.entity_id)}>${entityName(this.hass, pl.entity_id)}</div>
+          <div class="fp3d-dev-sub">
+            <span>${typeText}</span>
+            ${stateText ? html`<span class="fp3d-dev-dot ${activeState ? "is-on" : ""}"></span><span>${stateText}</span>` : nothing}
+          </div>
+        </div>
+        ${this.fixButton("device", pl.entity_id)}
+      </div>
+
+      <section class="fp3d-side-section">
+        <div class="fp3d-section-head">
+          <h3>空间位置与姿态</h3>
+          <span class="fp3d-section-badge">${pl.y === null ? "自动高度" : `${pl.y.toFixed(2)} m`}</span>
+        </div>
+        <div class="fp3d-form">
+          ${this.len(this.t("x"), pl.x, (v) => this.updateDevice({ x: v }))}
+          ${this.len(this.t("z"), pl.z, (v) => this.updateDevice({ z: v }))}
+          ${this.len(this.t("marker_height"), pl.y ?? auto, (v) => this.updateDevice({ y: Math.max(0, v) }), 0.05, 0)}
+          ${this.num(this.t("rotation"), rot, (v) => this.updateDevice({ rotation: ((v % 360) + 360) % 360 }), 1)}
+        </div>
+        ${admin
+          ? html`<div class="fp3d-dev-quick-row">
+              <button class="fp3d-btn fp3d-dev-quick-main" @click=${() => this.centreDevice()}>${this.t("device_centre")}</button>
+              <button class="fp3d-btn fp3d-dev-quick-sm" title="逆时针旋转 45°" @click=${() => stepRot(-45)}>-45°</button>
+              <button class="fp3d-btn fp3d-dev-quick-sm" title="顺时针旋转 45°" @click=${() => stepRot(45)}>+45°</button>
+            </div>
+            ${pl.y !== null
+              ? html`<button class="fp3d-btn fp3d-dev-auto-h" @click=${() => this.updateDevice({ y: null })}>${this.t("height_auto")}</button>`
+              : nothing}`
+          : nothing}
+      </section>
+
+      <section class="fp3d-side-section">
+        <div class="fp3d-section-head">
+          <h3>外观与 3D 展示</h3>
+        </div>
+        <div class="fp3d-form">
+          ${light
             ? html`<label class="fp3d-field fp3d-wide"
-                >${this.t("camera_mount")}
+                >${this.t("lamp_mount")}
                 <select ?disabled=${!admin} @change=${(e: Event) => this.updateDevice({ mount: (e.target as HTMLSelectElement).value as LampMount, y: null })}>
-                  <option value="wall" ?selected=${(pl.mount ?? "wall") === "wall"}>${this.t("camera_mount_wall")}</option>
-                  <option value="ceiling" ?selected=${pl.mount === "ceiling"}>${this.t("camera_mount_ceiling")}</option>
+                  ${(["ceiling", "floor", "table", "wall"] as const).map((m) => html`<option value=${m} ?selected=${m === mount}>${this.t(`lamp_${m}`)}</option>`)}
                 </select></label
+              >
+              ${this.glowScaleField(pl.glow_scale, (v) => this.updateDevice({ glow_scale: v }))}`
+            : kind === "camera"
+              ? html`<label class="fp3d-field fp3d-wide"
+                  >${this.t("camera_mount")}
+                  <select ?disabled=${!admin} @change=${(e: Event) => this.updateDevice({ mount: (e.target as HTMLSelectElement).value as LampMount, y: null })}>
+                    <option value="wall" ?selected=${(pl.mount ?? "wall") === "wall"}>${this.t("camera_mount_wall")}</option>
+                    <option value="ceiling" ?selected=${pl.mount === "ceiling"}>${this.t("camera_mount_ceiling")}</option>
+                  </select></label
+                >
+                ${this.num(this.t("camera_fov"), pl.fov ?? (pl.mount === "ceiling" ? 360 : 90), (v) => this.updateDevice({ fov: Math.min(360, Math.max(10, v)) }), 5, 10)}
+                ${this.len(this.t("camera_reach"), pl.reach ?? (pl.mount === "ceiling" ? 3 : 4.5), (v) => this.updateDevice({ reach: Math.min(50, Math.max(0.5, v)) }), 0.5, 0.5)}
+                ${this.num(this.t("camera_tilt"), pl.tilt ?? (pl.mount === "ceiling" ? 65 : 20), (v) => this.updateDevice({ tilt: Math.min(90, Math.max(0, v)) }), 5, 0)}
+                <label class="fp3d-check fp3d-wide"
+                  ><input type="checkbox" .checked=${pl.cone !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ cone: (ev.target as HTMLInputElement).checked ? null : false })} />
+                  ${this.t("camera_cone")}</label
+                >
+                <label class="fp3d-check fp3d-wide" title=${this.t("camera_detect_pins_hint")}
+                  ><input type="checkbox" .checked=${pl.detect_pins !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ detect_pins: (ev.target as HTMLInputElement).checked ? null : false })} />
+                  ${this.t("camera_detect_pins")}</label
+                >
+                <label class="fp3d-check fp3d-wide" title=${this.t("camera_detect_popup_hint")}
+                  ><input type="checkbox" .checked=${!!pl.detect_popup} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ detect_popup: (ev.target as HTMLInputElement).checked })} />
+                  ${this.t("camera_detect_popup")}</label
+                >
+                <p class="fp3d-sub fp3d-wide">${this.t("camera_aim_hint")}</p>
+                ${this.renderCameraDetections(pl.entity_id)}`
+              : nothing}
+          <label class="fp3d-field fp3d-wide" title=${this.t("device_name_hint")}
+            >${this.t("device_name")}
+            <input type="text" .value=${pl.name ?? ""} ?disabled=${!admin} maxlength="60" placeholder=${entityName(this.hass!, pl.entity_id)} @change=${(e: Event) => this.updateDevice({ name: (e.target as HTMLInputElement).value.trim() || null })}
+          /></label>
+          ${pl.name
+            ? html`<label class="fp3d-check fp3d-wide"
+                ><input type="checkbox" .checked=${!!pl.show_name} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ show_name: (ev.target as HTMLInputElement).checked || undefined })} />
+                ${this.t("show_name")}</label
               >`
             : nothing}
-        ${this.len(this.t("x"), pl.x, (v) => this.updateDevice({ x: v }))} ${this.len(this.t("z"), pl.z, (v) => this.updateDevice({ z: v }))}
-        ${this.len(this.t("marker_height"), pl.y ?? auto, (v) => this.updateDevice({ y: Math.max(0, v) }), 0.05, 0)}
-        ${this.num(this.t("rotation"), pl.rotation ?? 0, (v) => this.updateDevice({ rotation: ((v % 360) + 360) % 360 }), 1)}
-        ${kind === "camera"
-          ? html`${this.num(this.t("camera_fov"), pl.fov ?? (pl.mount === "ceiling" ? 360 : 90), (v) => this.updateDevice({ fov: Math.min(360, Math.max(10, v)) }), 5, 10)}
-            ${this.len(this.t("camera_reach"), pl.reach ?? (pl.mount === "ceiling" ? 3 : 4.5), (v) => this.updateDevice({ reach: Math.min(50, Math.max(0.5, v)) }), 0.5, 0.5)}
-            ${this.num(this.t("camera_tilt"), pl.tilt ?? (pl.mount === "ceiling" ? 65 : 20), (v) => this.updateDevice({ tilt: Math.min(90, Math.max(0, v)) }), 5, 0)}
-            <label class="fp3d-check fp3d-wide"
-              ><input type="checkbox" .checked=${pl.cone !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ cone: (ev.target as HTMLInputElement).checked ? null : false })} />
-              ${this.t("camera_cone")}</label
-            >
-            <label class="fp3d-check fp3d-wide" title=${this.t("camera_detect_pins_hint")}
-              ><input type="checkbox" .checked=${pl.detect_pins !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ detect_pins: (ev.target as HTMLInputElement).checked ? null : false })} />
-              ${this.t("camera_detect_pins")}</label
-            >
-            <label class="fp3d-check fp3d-wide" title=${this.t("camera_detect_popup_hint")}
-              ><input type="checkbox" .checked=${!!pl.detect_popup} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ detect_popup: (ev.target as HTMLInputElement).checked })} />
-              ${this.t("camera_detect_popup")}</label
-            >
-            <p class="fp3d-sub fp3d-wide">${this.t("camera_aim_hint")}</p>
-            ${this.renderCameraDetections(pl.entity_id)}`
-          : nothing}
-        ${kind && TOGGLE_KINDS.has(kind)
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("device_confirm_hint")}
-              ><input type="checkbox" .checked=${!!pl.confirm} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ confirm: (ev.target as HTMLInputElement).checked })} />
-              ${this.t("device_confirm")}</label
-            >`
-          : nothing}
-        ${hasFeature("energy_pro") && powerSensorFor(this.hass!, pl.entity_id)
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_holo_hint")}
-              ><input type="checkbox" .checked=${!!pl.holo} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ holo: (ev.target as HTMLInputElement).checked || undefined })} />
-              ${this.t("furn_holo")}</label
-            >`
-          : nothing}
-        ${this.markerSelect(pl.marker ?? null, (v) => this.updateDevice({ marker: v }))}
-        <label class="fp3d-field fp3d-wide" title=${this.t("device_name_hint")}
-          >${this.t("device_name")}
-          <input type="text" .value=${pl.name ?? ""} ?disabled=${!admin} maxlength="60" placeholder=${entityName(this.hass!, pl.entity_id)} @change=${(e: Event) => this.updateDevice({ name: (e.target as HTMLInputElement).value.trim() || null })}
-        /></label>
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(pl.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateDevice({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
-        /></label>
-        ${pl.name
-          ? html`<label class="fp3d-check fp3d-wide"
-              ><input type="checkbox" .checked=${!!pl.show_name} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ show_name: (ev.target as HTMLInputElement).checked || undefined })} />
-              ${this.t("show_name")}</label
-            >`
-          : nothing}
-        ${this.iconInput(pl.icon, (v) => this.updateDevice({ icon: v }))}
-      </div>
+          ${this.markerSelect(pl.marker ?? null, (v) => this.updateDevice({ marker: v }))}
+          ${this.renderAsFurniture(pl)}
+          ${kind && TOGGLE_KINDS.has(kind)
+            ? html`<label class="fp3d-check fp3d-wide" title=${this.t("device_confirm_hint")}
+                ><input type="checkbox" .checked=${!!pl.confirm} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ confirm: (ev.target as HTMLInputElement).checked })} />
+                ${this.t("device_confirm")}</label
+              >`
+            : nothing}
+          ${hasFeature("energy_pro") && powerSensorFor(this.hass!, pl.entity_id)
+            ? html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_holo_hint")}
+                ><input type="checkbox" .checked=${!!pl.holo} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ holo: (ev.target as HTMLInputElement).checked || undefined })} />
+                ${this.t("furn_holo")}</label
+              >`
+            : nothing}
+        </div>
+      </section>
+
+      <details class="fp3d-side-group">
+        <summary><span>更多高级选项</span></summary>
+        <div class="fp3d-group-body">
+          <div class="fp3d-form">
+            <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
+              >${this.t("aliases")}
+              <input type="text" maxlength="240" .value=${(pl.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateDevice({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
+            /></label>
+            ${this.iconInput(pl.icon, (v) => this.updateDevice({ icon: v }))}
+          </div>
+          <div class="fp3d-room-meta">
+            <span>实体标识</span>
+            <code>${pl.entity_id}</code>
+          </div>
+        </div>
+      </details>
+
       ${admin
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn" @click=${() => this.centreDevice()}>${this.t("device_centre")}</button>
-            ${pl.y !== null ? html`<button class="fp3d-btn" @click=${() => this.updateDevice({ y: null })}>${this.t("height_auto")}</button>` : nothing}
-            ${this.renderAsFurniture(pl)}
+        ? html`<div class="fp3d-dev-danger-bar">
             <button
-              class="fp3d-btn fp3d-danger"
+              class="fp3d-btn fp3d-danger fp3d-dev-remove-btn"
               @click=${() => {
                 this.removeDevice(pl.entity_id);
                 this._deviceId = null;
               }}
             >
-              ${this.t("devices_remove")}
+              从平面图中移除设备
             </button>
           </div>`
         : nothing}
-    </section>`;
+    </div>`;
   }
 
   private renderDeviceList(room: Room) {
@@ -16250,14 +16392,126 @@ export class Fp3dEditor extends LitElement {
         background: #2c2c2e;
       }
       .fp3d-side .fp3d-back {
-        width: 100%;
+        width: auto;
+        align-self: flex-start;
         justify-content: flex-start;
-        margin-bottom: 4px;
-        background: rgba(255, 255, 255, 0.62);
+        margin-bottom: 0;
+        padding: 4px 11px;
+        min-height: 28px;
+        border-radius: 999px;
+        font-size: 12px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(0, 0, 0, 0.08);
         color: var(--fp3d-muted);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
       }
       .fp3d-side .fp3d-back:hover {
+        background: rgba(255, 255, 255, 0.96);
         color: var(--fp3d-text);
+      }
+      .fp3d-dev-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .fp3d-dev-hero {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 12px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.68);
+        border: 1px solid rgba(0, 0, 0, 0.06);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 10px rgba(0, 0, 0, 0.03);
+      }
+      .fp3d-dev-badge {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.05);
+        color: var(--fp3d-text);
+      }
+      .fp3d-dev-badge.is-on {
+        background: rgba(22, 163, 74, 0.12);
+        color: #16a34a;
+      }
+      .fp3d-dev-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .fp3d-dev-name {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--fp3d-text);
+        letter-spacing: -0.015em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .fp3d-dev-sub {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        color: var(--fp3d-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .fp3d-dev-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.22);
+      }
+      .fp3d-dev-dot.is-on {
+        background: #16a34a;
+      }
+      .fp3d-dev-quick-row {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        gap: 6px;
+        margin-top: 2px;
+      }
+      .fp3d-dev-quick-main {
+        justify-content: center;
+        font-size: 12px;
+        min-height: 32px;
+        padding: 0 10px;
+        border-radius: 10px;
+        white-space: nowrap;
+      }
+      .fp3d-dev-quick-sm {
+        justify-content: center;
+        font-size: 12px;
+        min-height: 32px;
+        min-width: 48px;
+        padding: 0 9px;
+        border-radius: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+      .fp3d-dev-auto-h {
+        width: 100%;
+        justify-content: center;
+        font-size: 12px;
+        min-height: 30px;
+        border-radius: 10px;
+      }
+      .fp3d-dev-danger-bar {
+        padding-top: 2px;
+      }
+      .fp3d-dev-remove-btn {
+        width: 100%;
+        justify-content: center;
+        min-height: 36px;
+        border-radius: 11px;
+        font-size: 12.5px;
+        font-weight: 500;
       }
       /* the grip's containing block; the overlay keeps its absolute position (#658: "position: relative" on
          every side bar made the unpinned bar a third grid cell, which pushed the plan and the 3D pane aside) */
@@ -18317,26 +18571,23 @@ export class Fp3dEditor extends LitElement {
       }
       .fp3d-layer-devices .fp3d-device .fp3d-device-ring {
         display: inline;
-        stroke: #f59e0b;
-        stroke-width: 3;
-        animation: fp3d-ring-blink 1.2s ease-in-out infinite;
+        stroke: var(--dev-color, #3b82f6);
+        stroke-width: 2.4;
+        animation: fp3d-ring-blink 1.6s ease-in-out infinite;
       }
       .fp3d-layer-devices .fp3d-device.fp3d-device-on .fp3d-device-ring {
-        stroke: #16a34a;
-        stroke-width: 3.2;
+        stroke: var(--dev-color, #16a34a);
+        stroke-width: 3;
       }
-      .fp3d-layer-devices .fp3d-device circle:not(.fp3d-hit):not(.fp3d-device-ring) {
+      .fp3d-layer-devices .fp3d-device circle.fp3d-device-ball {
+        fill: var(--dev-color, #3b82f6);
         stroke: #ffffff;
         stroke-width: 2.2;
+        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
       }
-      .fp3d-layer-devices .fp3d-device.fp3d-device-on circle:not(.fp3d-hit):not(.fp3d-device-ring) {
-        fill: #16a34a;
-        stroke: #ffffff;
-        stroke-width: 2.4;
-      }
-      .fp3d-layer-devices .fp3d-device.fp3d-device-sel circle:not(.fp3d-hit):not(.fp3d-device-ring) {
+      .fp3d-layer-devices .fp3d-device.fp3d-device-sel circle.fp3d-device-ball {
         stroke: #1d1d1f;
-        stroke-width: 3;
+        stroke-width: 2.8;
       }
       @keyframes fp3d-smart-body-blink {
         0%, 100% {
@@ -19157,25 +19408,24 @@ export class Fp3dEditor extends LitElement {
       .fp3d-wedge .fp3d-rotate circle {
         pointer-events: auto;
       }
-      .fp3d-device circle:not(.fp3d-hit) {
-        fill: #111a2e;
-        stroke: var(--fp3d-soft);
-        stroke-width: 1.5;
+      .fp3d-device circle.fp3d-device-ball {
+        fill: var(--dev-color, #3b82f6);
+        stroke: #ffffff;
+        stroke-width: 2;
         vector-effect: non-scaling-stroke;
+        filter: drop-shadow(0 1.5px 3px rgba(0, 0, 0, 0.16));
       }
       .fp3d-device path {
         fill: none;
-        stroke: var(--fp3d-text);
-        stroke-width: 2.6;
+        stroke: #ffffff;
+        stroke-width: 2.3;
         stroke-linecap: round;
         stroke-linejoin: round;
+        pointer-events: none;
       }
-      .fp3d-device-on circle:not(.fp3d-hit) {
-        fill: var(--fp3d-warm);
-        stroke: var(--fp3d-warm);
-      }
-      .fp3d-device-on path {
-        stroke: #2a1a00;
+      .fp3d-device-sel circle.fp3d-device-ball {
+        stroke: #1d1d1f;
+        stroke-width: 2.8;
       }
       .fp3d-muted {
         color: var(--fp3d-muted);
