@@ -7,11 +7,11 @@ from typing import Any
 class FloorplanRepository(ABC):
     @abstractmethod
     def get_floorplan(self) -> dict[str, Any]:
-        """读取当前家庭完整平面图 JSON（统一米制坐标）。"""
+        """读取建筑结构 JSON 并拼接 rooms / furniture 关系表最新数据返回（统一米制坐标）。"""
 
     @abstractmethod
     def save_floorplan(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """事务保存平面图 JSON 并同步更新房间与家具坐标。"""
+        """在同一事务中保存建筑结构 JSON（墙体/门窗），并对房间与家具按 ID 增量更新（禁止清空重建以保留设备绑定）。"""
 
     @abstractmethod
     def list_rooms(self) -> list[dict[str, Any]]:

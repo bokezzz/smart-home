@@ -4,19 +4,30 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import Any
-from backend.control.gateway import DeviceGateway
+from datetime import datetime
+from typing import Literal
+
+from backend.control.gateway import DeviceGateway, DeviceOfflineError, DeviceTimeoutError
 from backend.control.validator import CommandValidator
 from backend.models.schemas import CapabilityMeta, DeviceCommandRequest, DeviceCommandResult
 
+CommandSource = Literal["manual", "scene", "adaptive", "nl"]
+
 
 class CommandDispatcher:
-    """负责设备级并发锁、参数校验、超时与失败重试。"""
+    """负责设备级并发锁、参数校验、超时/离线异常翻译、退避重试与手动接管触发。"""
 
-    def __init__(self, gateway: DeviceGateway, validator: CommandValidator, max_retries: int = 2) -> None:
+    def __init__(
+        self,
+        gateway: DeviceGateway,
+        validator: CommandValidator,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 0.2,
+    ) -> None:
         self.gateway = gateway
         self.validator = validator
         self.max_retries = max_retries
+        self.retry_backoff_seconds = retry_backoff_seconds
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _lock_for(self, device_id: str) -> asyncio.Lock:
@@ -26,35 +37,50 @@ class CommandDispatcher:
         self,
         cmd: DeviceCommandRequest,
         capabilities: list[CapabilityMeta],
-        on_manual_control: Callable[[str], None] | None = None,
+        *,
+        source: CommandSource = "manual",
+        room_id: str | None = None,
+        on_manual_control: Callable[[str], datetime | None] | None = None,
     ) -> DeviceCommandResult:
         ok, err = self.validator.validate(capabilities, cmd.capability, cmd.value)
         if not ok:
             return DeviceCommandResult(requestId=cmd.requestId, deviceId=cmd.deviceId, status="failed", error=err)
 
         async with self._lock_for(cmd.deviceId):
+            last_status: Literal["failed", "timeout", "offline"] = "failed"
             last_error: str | None = None
+
             for attempt in range(self.max_retries + 1):
                 try:
                     res = await self.gateway.execute_command(cmd)
-                    if on_manual_control is not None:
-                        on_manual_control(cmd.deviceId)
+                    manual_override_until: datetime | None = None
+                    if source in ("manual", "nl") and room_id and on_manual_control is not None:
+                        manual_override_until = on_manual_control(room_id)
                     return DeviceCommandResult(
                         requestId=cmd.requestId,
                         deviceId=cmd.deviceId,
                         status="success",
                         retries=attempt,
                         state=res.get("state", {}),
+                        manual_override_until=manual_override_until,
                     )
-                except TimeoutError as exc:
-                    last_error = f"指令执行超时: {exc}"
-                except Exception as exc:  # noqa: BLE001
+                except (DeviceTimeoutError, TimeoutError) as exc:
+                    last_status = "timeout"
                     last_error = str(exc)
+                except DeviceOfflineError as exc:
+                    last_status = "offline"
+                    last_error = str(exc)
+                except Exception as exc:  # noqa: BLE001
+                    last_status = "failed"
+                    last_error = str(exc)
+
+                if attempt < self.max_retries and self.retry_backoff_seconds > 0:
+                    await asyncio.sleep(self.retry_backoff_seconds)
 
             return DeviceCommandResult(
                 requestId=cmd.requestId,
                 deviceId=cmd.deviceId,
-                status="failed",
+                status=last_status,
                 retries=self.max_retries,
                 error=last_error,
             )

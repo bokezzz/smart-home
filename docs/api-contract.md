@@ -35,10 +35,12 @@
 
 ## 3. 房间与平面图（F1 / F3，M1.3 / M4.2）
 
-- `GET /api/floorplan`：获取当前家庭平面图完整 JSON（墙体、门窗、房间多边形、家具实例坐标与朝向，统一以**米**为单位）。
-- `PUT /api/floorplan`：全量保存平面图 JSON，后端事务同步更新房间与家具坐标落库（仅 `admin` 可调用）。
+> **单一数据源约定（R01 防双写冲突）**：`floorplans.data_json` **仅保存建筑结构**（墙体、门窗、楼层画布元数据，统一以**米**为单位）；房间属性与家具/设备空间坐标统一以 `rooms`、`furniture` 关系表为唯一真相源。
+
+- `GET /api/floorplan`：后端事务读取建筑结构 JSON 并拼接 `rooms`、`furniture` 表中的最新数据后统一返回。
+- `PUT /api/floorplan`：在同一事务中更新建筑结构 JSON，并对提交的房间与家具按 ID 执行**增量更新 / 新增**（禁止清空重建，以保护 `devices` 实例与历史日志绑定关系；仅 `admin` 可调用）。
 - `GET /api/rooms`：获取房间列表。
-- `POST /api/rooms`：新建房间（`name`、`area`、`is_public`、`polygon`）。
+- `POST /api/rooms`：新建房间（`floor_id`、`name`、`area`、`is_public`、`polygon`）。
 
 ---
 
