@@ -30,6 +30,12 @@ async function request(url, options = {}) {
 }
 
 export const apiClient = {
+  login: (username, password) =>
+    request(API_ENDPOINTS.login, {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+  getMe: () => request(API_ENDPOINTS.me),
   getFloorplan: () => request(API_ENDPOINTS.floorplan),
   saveFloorplan: (payload) =>
     request(API_ENDPOINTS.floorplan, { method: "PUT", body: JSON.stringify(payload) }),
@@ -41,10 +47,21 @@ export const apiClient = {
     ).toString();
     return request(qs ? `${API_ENDPOINTS.furniture}?${qs}` : API_ENDPOINTS.furniture);
   },
+  createFurniture: (data) =>
+    request(API_ENDPOINTS.furniture, { method: "POST", body: JSON.stringify(data) }),
   updateFurniture: (id, data) =>
     request(`${API_ENDPOINTS.furniture}/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(data),
+    }),
+  deleteFurniture: (id) =>
+    request(`${API_ENDPOINTS.furniture}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  exportFurnitureUrl: (format = "json") =>
+    `${API_ENDPOINTS.furnitureExport}?format=${encodeURIComponent(format)}`,
+  importFurniture: (format, content) =>
+    request(API_ENDPOINTS.furnitureImport, {
+      method: "POST",
+      body: JSON.stringify({ format, content }),
     }),
   listDevices: () => request(API_ENDPOINTS.devices),
   sendCommand: (deviceId, capability, value) =>

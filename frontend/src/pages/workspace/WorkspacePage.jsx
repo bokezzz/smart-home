@@ -6,7 +6,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { apiClient, connectStateWebSocket } from "../../api/client.js";
 import { FloorplanCanvas } from "../../components/canvas/FloorplanCanvas.jsx";
 import { DeviceControlPanel } from "../../components/device-form/DeviceControlPanel.jsx";
+import { InventoryModal } from "../../components/inventory/InventoryModal.jsx";
+import { DeviceHistoryChart } from "../../components/monitor/DeviceHistoryChart.jsx";
 import { PowerSafetyBar } from "../../components/strategy-panel/PowerSafetyBar.jsx";
+import { LoginModal } from "../login/LoginModal.jsx";
 
 export function WorkspacePage() {
   const [floorplan, setFloorplan] = useState(null);
@@ -19,6 +22,9 @@ export function WorkspacePage() {
   const [saving, setSaving] = useState(false);
   const [wsStatus, setWsStatus] = useState("disconnected");
   const [toast, setToast] = useState(null);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -145,6 +151,14 @@ export function WorkspacePage() {
           <p className="brand-sub">点选电器直接控制参数 · 防多台大功率电器并发过载</p>
         </div>
         <PowerSafetyBar summary={powerSummary} wsStatus={wsStatus} />
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="pill-btn" onClick={() => setInventoryOpen(true)}>
+            物品清单 / 导入导出
+          </button>
+          <button className="pill-btn active" onClick={() => setLoginOpen(true)}>
+            {currentUser ? currentUser.display_name : "口令登录"}
+          </button>
+        </div>
       </header>
 
       <main className="workspace-body">
@@ -170,6 +184,8 @@ export function WorkspacePage() {
             busyCapability={busyCap}
             onSendCommand={handleSendCommand}
           />
+
+          <DeviceHistoryChart deviceId={selectedItem?.device_id || null} />
 
           <div className="section-block">
             <h3 className="panel-title">全屋电器直达（{smartItems.length} 台）</h3>
@@ -199,6 +215,22 @@ export function WorkspacePage() {
           </div>
         </aside>
       </main>
+
+      <InventoryModal
+        open={inventoryOpen}
+        rooms={floorplan?.rooms || []}
+        types={types}
+        onClose={() => setInventoryOpen(false)}
+        onChanged={loadAll}
+        showToast={showToast}
+      />
+
+      <LoginModal
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onSuccess={setCurrentUser}
+        showToast={showToast}
+      />
 
       {toast && <div className="glass-card toast-banner">{toast}</div>}
     </div>

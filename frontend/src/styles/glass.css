@@ -301,7 +301,72 @@ body,
   padding: 9px 16px;
   border-radius: var(--glass-radius-pill);
   font-size: 13px;
+  z-index: 120;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(29, 29, 31, 0.22);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
   z-index: 100;
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 880px;
+  max-height: 84vh;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.filter-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--glass-divider);
+}
+
+.glass-input {
+  border: 1px solid var(--glass-divider);
+  border-radius: var(--glass-radius-control);
+  background: rgba(255, 255, 255, 0.8);
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--glass-text-primary);
+  outline: none;
+}
+
+.table-wrap {
+  flex: 1;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.glass-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.glass-table th,
+.glass-table td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--glass-divider);
+}
+
+.glass-table th {
+  color: var(--glass-text-muted);
+  font-weight: 600;
 }
 
 @media (prefers-reduced-motion: reduce) {
