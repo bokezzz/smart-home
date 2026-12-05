@@ -1,0 +1,107 @@
+/**
+ * 展示层统一 HTTP + WebSocket 客户端（严格遵循 docs/api-contract.md v2.0）。
+ * 严禁在前端编写温控或过载业务规则，所有状态与拦截结果一律以服务端为准。
+ */
+import { API_ENDPOINTS } from "./endpoints.js";
+
+function authHeaders() {
+  const token = localStorage.getItem("smarthome.token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export function genRequestId() {
+  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function request(url, options = {}) {
+  const resp = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(),
+      ...(options.headers || {}),
+    },
+  });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
+  }
+  const body = await resp.json();
+  return body;
+}
+
+export const apiClient = {
+  getFloorplan: () => request(API_ENDPOINTS.floorplan),
+  saveFloorplan: (payload) =>
+    request(API_ENDPOINTS.floorplan, { method: "PUT", body: JSON.stringify(payload) }),
+  listRooms: () => request(API_ENDPOINTS.rooms),
+  listFurnitureTypes: () => request(API_ENDPOINTS.furnitureTypes),
+  listFurniture: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
+    ).toString();
+    return request(qs ? `${API_ENDPOINTS.furniture}?${qs}` : API_ENDPOINTS.furniture);
+  },
+  updateFurniture: (id, data) =>
+    request(`${API_ENDPOINTS.furniture}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  listDevices: () => request(API_ENDPOINTS.devices),
+  sendCommand: (deviceId, capability, value) =>
+    request(API_ENDPOINTS.deviceCommand(deviceId), {
+      method: "POST",
+      body: JSON.stringify({
+        deviceId,
+        capability,
+        value,
+        requestId: genRequestId(),
+      }),
+    }),
+  getDeviceLogs: (deviceId, limit = 50) =>
+    request(`${API_ENDPOINTS.deviceLogs(deviceId)}?limit=${limit}`),
+  getPowerSummary: () => request(API_ENDPOINTS.powerSummary),
+  getPowerConfig: () => request(API_ENDPOINTS.powerConfig),
+  updatePowerConfig: (config) =>
+    request(API_ENDPOINTS.powerConfig, { method: "PUT", body: JSON.stringify(config) }),
+};
+
+export function connectStateWebSocket(onEvent, onStatusChange) {
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const wsUrl = `${proto}//${window.location.host}${API_ENDPOINTS.wsState}`;
+  let ws = null;
+  let closed = false;
+  let retryDelay = 1000;
+
+  function open() {
+    if (closed) return;
+    ws = new WebSocket(wsUrl);
+    ws.onopen = () => {
+      retryDelay = 1000;
+      onStatusChange?.("connected");
+    };
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        onEvent?.(msg);
+      } catch {
+        // 忽略非 JSON 心跳帧
+      }
+    };
+    ws.onclose = () => {
+      onStatusChange?.("disconnected");
+      if (!closed) {
+        setTimeout(open, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15000);
+      }
+    };
+    ws.onerror = () => {
+      ws?.close();
+    };
+  }
+
+  open();
+  return () => {
+    closed = true;
+    ws?.close();
+  };
+}
