@@ -11,6 +11,7 @@ from typing import AsyncIterator
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.api.space_routes import router as space_router
 from backend.config import settings
 from backend.control.dispatcher import CommandDispatcher
 from backend.control.gateway import DeviceGateway, MockDeviceGateway
@@ -20,6 +21,8 @@ from backend.control.validator import CommandValidator
 from backend.control.ws_manager import WSManager
 from backend.models.schemas import ApiResponse
 from backend.storage.database import create_sqlite_connection, init_database
+from backend.storage.floorplan_repo import SQLiteFloorplanRepository
+from backend.storage.furniture_repo import SQLiteFurnitureRepository
 from backend.strategy.adaptive_engine import AdaptiveEngine
 from backend.strategy.safety_guard import PowerSafetyGuard
 
@@ -73,6 +76,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     power_safety_guard = PowerSafetyGuard()
 
     app.state.db_conn = db_conn
+    app.state.floorplan_repo = SQLiteFloorplanRepository(db_conn)
+    app.state.furniture_repo = SQLiteFurnitureRepository(db_conn)
     app.state.gateway = gateway
     app.state.validator = validator
     app.state.dispatcher = dispatcher
@@ -100,6 +105,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(space_router)
 
 
 # --- 供 backend/api/* 路由层使用的统一 Depends 注入钩子（禁止路由自行实例化单例） ---
