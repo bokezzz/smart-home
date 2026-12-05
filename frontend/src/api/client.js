@@ -58,6 +58,14 @@ export const apiClient = {
     request(`${API_ENDPOINTS.furniture}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   exportFurnitureUrl: (format = "json") =>
     `${API_ENDPOINTS.furnitureExport}?format=${encodeURIComponent(format)}`,
+  exportFurniture: async (format = "json") => {
+    const resp = await fetch(
+      `${API_ENDPOINTS.furnitureExport}?format=${encodeURIComponent(format)}`,
+      { headers: { ...authHeaders() } }
+    );
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.blob();
+  },
   importFurniture: (format, content) =>
     request(API_ENDPOINTS.furnitureImport, {
       method: "POST",
@@ -87,6 +95,10 @@ export const apiClient = {
     request(`${API_ENDPOINTS.scenes}/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(payload),
+    }),
+  deleteScene: (id) =>
+    request(`${API_ENDPOINTS.scenes}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     }),
   triggerScene: (id) =>
     request(API_ENDPOINTS.sceneTrigger(id), { method: "POST", body: JSON.stringify({}) }),

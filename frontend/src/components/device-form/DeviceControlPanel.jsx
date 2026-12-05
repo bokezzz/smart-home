@@ -2,7 +2,7 @@
  * M2.1 直接控电器与实时参数面板（配置驱动，严禁按设备类型写死表单分支）
  * 归属：组长
  */
-import React from "react";
+import React, { useEffect, useState } from "react";
 
 const CIRCUIT_NAMES = {
   kitchen: "厨房回路",
@@ -18,6 +18,12 @@ export function DeviceControlPanel({
   busyCapability,
   onSendCommand,
 }) {
+  const [draftNumbers, setDraftNumbers] = useState({});
+
+  useEffect(() => {
+    setDraftNumbers({});
+  }, [selectedItem?.furniture_id]);
+
   if (!selectedItem) {
     return (
       <div className="section-block">
@@ -129,7 +135,18 @@ export function DeviceControlPanel({
                 }
 
                 if (cap.data_type === "number") {
-                  const numVal = Number(curVal ?? cap.min ?? 0);
+                  const committedVal = Number(curVal ?? cap.min ?? 0);
+                  const numVal = draftNumbers[cap.key] ?? committedVal;
+                  const commitNumber = (val) => {
+                    setDraftNumbers((prev) => {
+                      const next = { ...prev };
+                      delete next[cap.key];
+                      return next;
+                    });
+                    if (val !== committedVal) {
+                      onSendCommand(selectedItem.device_id, cap.key, val);
+                    }
+                  };
                   return (
                     <div className="control-row" key={cap.key}>
                       <label>
@@ -147,8 +164,10 @@ export function DeviceControlPanel({
                         value={numVal}
                         disabled={!online || isBusy}
                         onChange={(e) =>
-                          onSendCommand(selectedItem.device_id, cap.key, Number(e.target.value))
+                          setDraftNumbers((prev) => ({ ...prev, [cap.key]: Number(e.target.value) }))
                         }
+                        onPointerUp={(e) => commitNumber(Number(e.currentTarget.value))}
+                        onKeyUp={(e) => commitNumber(Number(e.currentTarget.value))}
                       />
                     </div>
                   );

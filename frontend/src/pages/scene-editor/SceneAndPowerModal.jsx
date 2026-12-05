@@ -15,11 +15,15 @@ const DEFAULT_POWER_CFG = {
   circuit_limits: { kitchen: 4000, ac: 5000, general: 3000 },
 };
 
-export function SceneAndPowerModal({ open, onClose, onRefresh, showToast }) {
+export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, showToast }) {
   const [tab, setTab] = useState("scenes");
   const [scenes, setScenes] = useState([]);
   const [lastResult, setLastResult] = useState(null);
   const [newSceneName, setNewSceneName] = useState("");
+  const [editingScene, setEditingScene] = useState(null);
+  const [newActionDeviceId, setNewActionDeviceId] = useState("");
+  const [newActionValue, setNewActionValue] = useState("true");
+  const [newActionDelay, setNewActionDelay] = useState(0);
   const [powerCfg, setPowerCfg] = useState(DEFAULT_POWER_CFG);
   const [busy, setBusy] = useState(false);
 
@@ -36,6 +40,12 @@ export function SceneAndPowerModal({ open, onClose, onRefresh, showToast }) {
   useEffect(() => {
     if (open) loadData();
   }, [open, loadData]);
+
+  useEffect(() => {
+    if (!newActionDeviceId && smartItems.length > 0) {
+      setNewActionDeviceId(smartItems[0].device_id);
+    }
+  }, [smartItems, newActionDeviceId]);
 
   if (!open) return null;
 
@@ -76,6 +86,59 @@ export function SceneAndPowerModal({ open, onClose, onRefresh, showToast }) {
       }
     } catch {
       showToast?.("后端 /api/scenes 尚未就绪");
+    }
+  };
+
+  const handleDeleteScene = async (sceneId, name) => {
+    try {
+      const res = await apiClient.deleteScene(sceneId);
+      if (res.code === 0) {
+        if (editingScene?.scene_id === sceneId) setEditingScene(null);
+        showToast?.(`已删除场景「${name}」`);
+        loadData();
+      } else {
+        showToast?.(res.message || "删除场景失败");
+      }
+    } catch {
+      showToast?.("后端 /api/scenes/{id} 删除接口尚未就绪");
+    }
+  };
+
+  const handleAddActionToDraft = () => {
+    if (!editingScene || !newActionDeviceId) return;
+    const action = {
+      deviceId: newActionDeviceId,
+      capability: "power",
+      value: newActionValue === "true",
+      delay_ms: Number(newActionDelay) || 0,
+    };
+    setEditingScene({
+      ...editingScene,
+      actions: [...(editingScene.actions || []), action],
+    });
+  };
+
+  const handleSaveEditingScene = async () => {
+    if (!editingScene) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.updateScene(editingScene.scene_id, {
+        name: editingScene.name,
+        use_dynamic_thermal: editingScene.use_dynamic_thermal ?? true,
+        auto_stagger_high_power: editingScene.auto_stagger_high_power ?? true,
+        actions: editingScene.actions || [],
+      });
+      if (res.code === 0) {
+        showToast?.(`场景「${editingScene.name}」动作配置已保存`);
+        setEditingScene(null);
+        loadData();
+      } else {
+        showToast?.(res.message || "保存场景失败");
+      }
+    } catch {
+      showToast?.("后端 PUT /api/scenes/{id} 尚未就绪");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -121,17 +184,100 @@ export function SceneAndPowerModal({ open, onClose, onRefresh, showToast }) {
                 <p className="brand-sub">等待后端 /api/scenes 接口就绪后自动加载回家/离家/睡眠场景。</p>
               ) : (
                 scenes.map((sc) => (
-                  <button
-                    key={sc.scene_id}
-                    className="pill-btn active"
-                    disabled={busy}
-                    onClick={() => handleTrigger(sc.scene_id)}
-                  >
-                    ▶ 触发「{sc.name}」
-                  </button>
+                  <div key={sc.scene_id} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                    <button
+                      className="pill-btn active"
+                      disabled={busy}
+                      onClick={() => handleTrigger(sc.scene_id)}
+                    >
+                      ▶ 触发「{sc.name}」
+                    </button>
+                    <button
+                      className="pill-btn"
+                      onClick={() => setEditingScene({ ...sc, actions: [...(sc.actions || [])] })}
+                    >
+                      编辑动作
+                    </button>
+                    <button
+                      className="pill-btn"
+                      onClick={() => handleDeleteScene(sc.scene_id, sc.name)}
+                    >
+                      删
+                    </button>
+                  </div>
                 ))
               )}
             </div>
+
+            {editingScene && (
+              <div className="param-item" style={{ marginBottom: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div className="param-label">编辑场景「{editingScene.name}」动作集（共 {(editingScene.actions || []).length} 条）</div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button className="pill-btn active" disabled={busy} onClick={handleSaveEditingScene}>
+                      保存动作配置
+                    </button>
+                    <button className="pill-btn" onClick={() => setEditingScene(null)}>
+                      取消
+                    </button>
+                  </div>
+                </div>
+                <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 4 }}>
+                  {(editingScene.actions || []).map((act, idx) => (
+                    <div key={idx} style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                      <span>
+                        · {act.deviceId} ({act.capability}={String(act.value)}) · 延时 {act.delay_ms || 0}ms
+                      </span>
+                      <button
+                        className="pill-btn"
+                        onClick={() =>
+                          setEditingScene({
+                            ...editingScene,
+                            actions: editingScene.actions.filter((_, i) => i !== idx),
+                          })
+                        }
+                      >
+                        移除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="filter-bar" style={{ marginTop: 8, paddingBottom: 0 }}>
+                  <select
+                    className="glass-input"
+                    value={newActionDeviceId}
+                    onChange={(e) => setNewActionDeviceId(e.target.value)}
+                  >
+                    {smartItems.map((it) => (
+                      <option key={it.device_id} value={it.device_id}>
+                        {it.name} ({it.device_id})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="glass-input"
+                    value={newActionValue}
+                    onChange={(e) => setNewActionValue(e.target.value)}
+                  >
+                    <option value="true">开启 (power=true)</option>
+                    <option value="false">关闭 (power=false)</option>
+                  </select>
+                  <input
+                    type="number"
+                    className="glass-input tabular"
+                    style={{ width: 90 }}
+                    step={500}
+                    min={0}
+                    value={newActionDelay}
+                    onChange={(e) => setNewActionDelay(e.target.value)}
+                    placeholder="延时ms"
+                  />
+                  <button type="button" className="pill-btn" onClick={handleAddActionToDraft}>
+                    + 添加动作
+                  </button>
+                </div>
+              </div>
+            )}
 
             {lastResult && (
               <div className="param-item" style={{ marginBottom: 12 }}>

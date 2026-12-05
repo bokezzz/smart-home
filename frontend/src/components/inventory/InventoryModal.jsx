@@ -27,6 +27,8 @@ export function InventoryModal({ open, rooms, types, onClose, onChanged, showToa
   const [importFormat, setImportFormat] = useState("json");
   const [importText, setImportText] = useState("");
   const [showImport, setShowImport] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState({ name: "", room_id: "", circuit: "general" });
 
   const loadList = useCallback(async () => {
     try {
@@ -86,6 +88,50 @@ export function InventoryModal({ open, rooms, types, onClose, onChanged, showToa
     }
   };
 
+  const handleExport = async (format) => {
+    try {
+      const blob = await apiClient.exportFurniture(format);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `furniture.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast?.(`已导出 furniture.${format}`);
+    } catch {
+      showToast?.("导出失败，请检查登录状态或后端连接");
+    }
+  };
+
+  const startEdit = (item) => {
+    setEditingId(item.furniture_id);
+    setEditDraft({
+      name: item.name || "",
+      room_id: item.room_id || "",
+      circuit: item.circuit || "general",
+    });
+  };
+
+  const handleSaveEdit = async (furnitureId) => {
+    try {
+      const res = await apiClient.updateFurniture(furnitureId, {
+        name: editDraft.name.trim() || undefined,
+        room_id: editDraft.room_id || null,
+        circuit: editDraft.circuit || "general",
+      });
+      if (res.code === 0) {
+        setEditingId(null);
+        showToast?.("物品属性已更新");
+        await loadList();
+        onChanged?.();
+      } else {
+        showToast?.(res.message || "更新失败");
+      }
+    } catch {
+      showToast?.("更新请求失败");
+    }
+  };
+
   const handleImport = async () => {
     if (!importText.trim()) return showToast?.("请粘贴 JSON 或 CSV 内容");
     try {
@@ -110,12 +156,12 @@ export function InventoryModal({ open, rooms, types, onClose, onChanged, showToa
         <div className="panel-header">
           <h2 className="panel-title">F1 家居物品与电器资产管理（共 {items.length} 件）</h2>
           <div style={{ display: "flex", gap: 8 }}>
-            <a className="pill-btn" href={apiClient.exportFurnitureUrl("json")} download="furniture.json">
+            <button className="pill-btn" onClick={() => handleExport("json")}>
               导出 JSON
-            </a>
-            <a className="pill-btn" href={apiClient.exportFurnitureUrl("csv")} download="furniture.csv">
+            </button>
+            <button className="pill-btn" onClick={() => handleExport("csv")}>
               导出 CSV
-            </a>
+            </button>
             <button className="pill-btn" onClick={() => setShowImport((v) => !v)}>
               {showImport ? "收起导入" : "批量导入"}
             </button>
@@ -231,25 +277,88 @@ export function InventoryModal({ open, rooms, types, onClose, onChanged, showToa
               </tr>
             </thead>
             <tbody>
-              {items.map((it) => (
-                <tr key={it.furniture_id}>
-                  <td>{it.name}</td>
-                  <td>{it.type_id}</td>
-                  <td>{rooms.find((r) => r.room_id === it.room_id)?.name || it.room_id || "--"}</td>
-                  <td>{it.circuit || "--"}</td>
-                  <td className="tabular">
-                    {it.rated_power_w > 0 ? `${it.current_power_w || 0} / ${it.rated_power_w}W` : "静物"}
-                  </td>
-                  <td className="tabular">
-                    ({it.x}, {it.y})
-                  </td>
-                  <td>
-                    <button className="pill-btn" onClick={() => handleDelete(it.furniture_id, it.name)}>
-                      删除
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {items.map((it) => {
+                const isEditing = editingId === it.furniture_id;
+                return (
+                  <tr key={it.furniture_id}>
+                    <td>
+                      {isEditing ? (
+                        <input
+                          className="glass-input"
+                          style={{ width: 120 }}
+                          value={editDraft.name}
+                          onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
+                        />
+                      ) : (
+                        it.name
+                      )}
+                    </td>
+                    <td>{it.type_id}</td>
+                    <td>
+                      {isEditing ? (
+                        <select
+                          className="glass-input"
+                          value={editDraft.room_id}
+                          onChange={(e) => setEditDraft({ ...editDraft, room_id: e.target.value })}
+                        >
+                          <option value="">未分配</option>
+                          {rooms.map((r) => (
+                            <option key={r.room_id} value={r.room_id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        rooms.find((r) => r.room_id === it.room_id)?.name || it.room_id || "--"
+                      )}
+                    </td>
+                    <td>
+                      {isEditing ? (
+                        <select
+                          className="glass-input"
+                          value={editDraft.circuit}
+                          onChange={(e) => setEditDraft({ ...editDraft, circuit: e.target.value })}
+                        >
+                          <option value="general">general</option>
+                          <option value="kitchen">kitchen</option>
+                          <option value="ac">ac</option>
+                        </select>
+                      ) : (
+                        it.circuit || "--"
+                      )}
+                    </td>
+                    <td className="tabular">
+                      {it.rated_power_w > 0 ? `${it.current_power_w || 0} / ${it.rated_power_w}W` : "静物"}
+                    </td>
+                    <td className="tabular">
+                      ({it.x}, {it.y})
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {isEditing ? (
+                          <>
+                            <button className="pill-btn active" onClick={() => handleSaveEdit(it.furniture_id)}>
+                              保存
+                            </button>
+                            <button className="pill-btn" onClick={() => setEditingId(null)}>
+                              取消
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button className="pill-btn" onClick={() => startEdit(it)}>
+                              编辑
+                            </button>
+                            <button className="pill-btn" onClick={() => handleDelete(it.furniture_id, it.name)}>
+                              删除
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {items.length === 0 && (
                 <tr>
                   <td colSpan={7} style={{ textAlign: "center", color: "var(--glass-text-muted)", padding: 20 }}>

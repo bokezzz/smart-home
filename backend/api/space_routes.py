@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import sqlite3
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -147,8 +148,8 @@ def import_furniture(
 
         imported = repo.bulk_create_furniture(parsed_items)
         return ApiResponse(data={"imported": imported})
-    except (json.JSONDecodeError, ValueError, KeyError) as exc:
-        return ApiResponse(code=4001, message=f"导入数据格式非法: {exc}", data=None)
+    except (json.JSONDecodeError, ValueError, KeyError, sqlite3.IntegrityError) as exc:
+        return ApiResponse(code=4001, message=f"导入数据格式非法或存在重复/无效外键: {exc}", data=None)
 
 
 @router.post("/furniture", response_model=ApiResponse[dict[str, Any]])
@@ -159,7 +160,7 @@ def create_furniture(
     try:
         created = repo.create_furniture(payload.model_dump(exclude_none=True))
         return ApiResponse(data=created)
-    except ValueError as exc:
+    except (ValueError, sqlite3.IntegrityError) as exc:
         return ApiResponse(code=4001, message=str(exc), data=None)
 
 

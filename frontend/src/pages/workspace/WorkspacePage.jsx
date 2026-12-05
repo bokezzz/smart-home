@@ -54,9 +54,22 @@ export function WorkspacePage() {
 
   useEffect(() => {
     loadAll();
+    if (localStorage.getItem("smarthome.token")) {
+      apiClient
+        .getMe()
+        .then((r) => {
+          if (r.code === 0 && r.data) setCurrentUser(r.data);
+        })
+        .catch(() => {});
+    }
     const disconnect = connectStateWebSocket(
       (msg) => {
-        if (msg.event === "device_state_updated") {
+        if (
+          msg.event === "device_state_updated" ||
+          msg.event === "env_updated" ||
+          msg.event === "scene_executed" ||
+          msg.event === "adaptive_override_changed"
+        ) {
           loadAll();
         } else if (msg.event === "power_overload_alert") {
           setPowerAlert(msg.payload?.reason || "检测到用电过载风险，操作已拦截");
@@ -242,6 +255,7 @@ export function WorkspacePage() {
 
       <SceneAndPowerModal
         open={sceneModalOpen}
+        smartItems={smartItems}
         onClose={() => setSceneModalOpen(false)}
         onRefresh={loadAll}
         showToast={showToast}
