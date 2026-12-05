@@ -8,8 +8,10 @@ import { FloorplanCanvas } from "../../components/canvas/FloorplanCanvas.jsx";
 import { DeviceControlPanel } from "../../components/device-form/DeviceControlPanel.jsx";
 import { InventoryModal } from "../../components/inventory/InventoryModal.jsx";
 import { DeviceHistoryChart } from "../../components/monitor/DeviceHistoryChart.jsx";
+import { AdaptivePanel } from "../../components/strategy-panel/AdaptivePanel.jsx";
 import { PowerSafetyBar } from "../../components/strategy-panel/PowerSafetyBar.jsx";
 import { LoginModal } from "../login/LoginModal.jsx";
+import { SceneAndPowerModal } from "../scene-editor/SceneAndPowerModal.jsx";
 
 export function WorkspacePage() {
   const [floorplan, setFloorplan] = useState(null);
@@ -24,7 +26,10 @@ export function WorkspacePage() {
   const [toast, setToast] = useState(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [sceneModalOpen, setSceneModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
+  const [envData, setEnvData] = useState(null);
+  const [adaptiveStatus, setAdaptiveStatus] = useState(null);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -43,6 +48,8 @@ export function WorkspacePage() {
     apiClient.listDevices().then((r) => r.code === 0 && setDevices(r.data || [])).catch(() => {});
     apiClient.listFurnitureTypes().then((r) => r.code === 0 && setTypes(r.data || [])).catch(() => {});
     apiClient.getPowerSummary().then((r) => r.code === 0 && setPowerSummary(r.data)).catch(() => {});
+    apiClient.getEnvLatest().then((r) => r.code === 0 && setEnvData(r.data)).catch(() => {});
+    apiClient.getAdaptiveStatus().then((r) => r.code === 0 && setAdaptiveStatus(r.data)).catch(() => {});
   }, [showToast]);
 
   useEffect(() => {
@@ -152,6 +159,9 @@ export function WorkspacePage() {
         </div>
         <PowerSafetyBar summary={powerSummary} wsStatus={wsStatus} />
         <div style={{ display: "flex", gap: 8 }}>
+          <button className="pill-btn" onClick={() => setSceneModalOpen(true)}>
+            场景 / 用电阈值
+          </button>
           <button className="pill-btn" onClick={() => setInventoryOpen(true)}>
             物品清单 / 导入导出
           </button>
@@ -187,6 +197,20 @@ export function WorkspacePage() {
 
           <DeviceHistoryChart deviceId={selectedItem?.device_id || null} />
 
+          <AdaptivePanel
+            envData={envData}
+            adaptiveStatus={adaptiveStatus}
+            onReleaseOverride={async (roomId) => {
+              try {
+                await apiClient.releaseAdaptiveOverride(roomId);
+                showToast(`已恢复 ${roomId} 自动策略`);
+                loadAll();
+              } catch {
+                showToast("后端 /api/adaptive/override/release 尚未就绪");
+              }
+            }}
+          />
+
           <div className="section-block">
             <h3 className="panel-title">全屋电器直达（{smartItems.length} 台）</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
@@ -215,6 +239,13 @@ export function WorkspacePage() {
           </div>
         </aside>
       </main>
+
+      <SceneAndPowerModal
+        open={sceneModalOpen}
+        onClose={() => setSceneModalOpen(false)}
+        onRefresh={loadAll}
+        showToast={showToast}
+      />
 
       <InventoryModal
         open={inventoryOpen}

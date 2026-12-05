@@ -80,6 +80,23 @@ export const apiClient = {
   getPowerConfig: () => request(API_ENDPOINTS.powerConfig),
   updatePowerConfig: (config) =>
     request(API_ENDPOINTS.powerConfig, { method: "PUT", body: JSON.stringify(config) }),
+  listScenes: () => request(API_ENDPOINTS.scenes),
+  createScene: (payload) =>
+    request(API_ENDPOINTS.scenes, { method: "POST", body: JSON.stringify(payload) }),
+  updateScene: (id, payload) =>
+    request(`${API_ENDPOINTS.scenes}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  triggerScene: (id) =>
+    request(API_ENDPOINTS.sceneTrigger(id), { method: "POST", body: JSON.stringify({}) }),
+  getEnvLatest: () => request(API_ENDPOINTS.envLatest),
+  getAdaptiveStatus: () => request(API_ENDPOINTS.adaptiveStatus),
+  releaseAdaptiveOverride: (roomId) =>
+    request(API_ENDPOINTS.adaptiveRelease, {
+      method: "POST",
+      body: JSON.stringify({ room_id: roomId }),
+    }),
 };
 
 export function connectStateWebSocket(onEvent, onStatusChange) {
