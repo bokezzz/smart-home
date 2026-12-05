@@ -11,7 +11,7 @@ from backend.control.gateway import DeviceGateway, DeviceOfflineError, DeviceTim
 from backend.control.validator import CommandValidator
 from backend.models.schemas import CapabilityMeta, DeviceCommandRequest, DeviceCommandResult
 
-CommandSource = Literal["manual", "scene", "adaptive", "nl"]
+CommandSource = Literal["manual", "scene", "adaptive"]
 
 
 class CommandDispatcher:
@@ -54,7 +54,7 @@ class CommandDispatcher:
                 try:
                     res = await self.gateway.execute_command(cmd)
                     manual_override_until: datetime | None = None
-                    if source in ("manual", "nl") and room_id and on_manual_control is not None:
+                    if source == "manual" and room_id and on_manual_control is not None:
                         manual_override_until = on_manual_control(room_id)
                     return DeviceCommandResult(
                         requestId=cmd.requestId,

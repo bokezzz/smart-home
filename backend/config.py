@@ -9,11 +9,11 @@ class Settings(BaseSettings):
     device_adapter: str = "mock"  # mock | http_simulator
     simulator_base_url: str = "http://localhost:8001"
     auth_secret: str = "dev-only-change-in-env"
-    llm_api_base: str = ""
-    llm_api_key: str = ""
-    llm_model: str = ""
-    llm_timeout_seconds: float = 3.0
     manual_override_minutes: int = 30
+    default_max_total_power_w: float = 8000.0
+    default_high_power_threshold_w: float = 1000.0
+    default_max_concurrent_high_power: int = 2
+    default_stagger_interval_ms: int = 3000
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

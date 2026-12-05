@@ -50,3 +50,11 @@ class RuleConfigRepository(ABC):
     @abstractmethod
     def update_adaptive_config(self, config: dict[str, Any]) -> dict[str, Any]:
         """更新 E1 环境自适应配置。"""
+
+    @abstractmethod
+    def get_power_safety_config(self) -> dict[str, Any]:
+        """读取居家用电安全阈值与分回路功率上限配置。"""
+
+    @abstractmethod
+    def update_power_safety_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        """更新居家用电安全阈值与分回路功率上限配置（支持现场即兴修改生效）。"""

@@ -21,7 +21,7 @@ from backend.control.ws_manager import WSManager
 from backend.models.schemas import ApiResponse
 from backend.storage.database import create_sqlite_connection, init_database
 from backend.strategy.adaptive_engine import AdaptiveEngine
-from backend.strategy.safety_guard import SafetyGuard
+from backend.strategy.safety_guard import PowerSafetyGuard
 
 
 def _build_gateway() -> DeviceGateway:
@@ -70,7 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ws_manager = WSManager()
     heartbeat_monitor = HeartbeatMonitor()
     adaptive_engine = AdaptiveEngine(override_minutes=settings.manual_override_minutes)
-    safety_guard = SafetyGuard()
+    power_safety_guard = PowerSafetyGuard()
 
     app.state.db_conn = db_conn
     app.state.gateway = gateway
@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.ws_manager = ws_manager
     app.state.heartbeat_monitor = heartbeat_monitor
     app.state.adaptive_engine = adaptive_engine
-    app.state.safety_guard = safety_guard
+    app.state.power_safety_guard = power_safety_guard
 
     watchdog_task = asyncio.create_task(_heartbeat_watchdog(heartbeat_monitor, ws_manager, db_conn))
     try:
@@ -92,7 +92,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db_conn.close()
 
 
-app = FastAPI(title=settings.app_name, version="2.1.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="3.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -124,8 +124,8 @@ def get_adaptive_engine(request: Request) -> AdaptiveEngine:
     return request.app.state.adaptive_engine
 
 
-def get_safety_guard(request: Request) -> SafetyGuard:
-    return request.app.state.safety_guard
+def get_power_safety_guard(request: Request) -> PowerSafetyGuard:
+    return request.app.state.power_safety_guard
 
 
 @app.get("/api/health", response_model=ApiResponse[dict])
