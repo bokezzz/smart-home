@@ -1,27 +1,37 @@
 /**
- * 主控工作台页面（展示层 · 归属：组长）
- * 聚合 M1 空间画布 + M2.1 直接控电器与实时参数面板 + M3.3 全屋用电安全负荷条。
+ * 主控工作台页面（展示层 · 3D 实景与内置空间布局一体化 + 液态玻璃 Dock + 右侧滑出抽屉 · 归属：组长）
+ * - M1.1 & M1.2 空间布局编辑与 3D 实景投影：components/canvas/renderer3d/*
+ * - M1.3 持久化同步编排：hooks/useFloorplanEditor.js
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient, connectStateWebSocket } from "../../api/client.js";
-import { FloorplanCanvas } from "../../components/canvas/FloorplanCanvas.jsx";
+import { FALLBACK_FURNITURE_TYPES } from "../../api/fallbackTypes.js";
+import { NeonPlan3DView } from "../../components/canvas/renderer3d/NeonPlan3DView.jsx";
 import { DeviceControlPanel } from "../../components/device-form/DeviceControlPanel.jsx";
 import { InventoryModal } from "../../components/inventory/InventoryModal.jsx";
 import { DeviceHistoryChart } from "../../components/monitor/DeviceHistoryChart.jsx";
 import { AdaptivePanel } from "../../components/strategy-panel/AdaptivePanel.jsx";
 import { PowerSafetyBar } from "../../components/strategy-panel/PowerSafetyBar.jsx";
+import { useFloorplanEditor } from "../../hooks/useFloorplanEditor.js";
 import { LoginModal } from "../login/LoginModal.jsx";
 import { SceneAndPowerModal } from "../scene-editor/SceneAndPowerModal.jsx";
 
+const DEFAULT_QUICK_SCENES = [
+  { scene_id: "scene-home", name: "回家模式" },
+  { scene_id: "scene-away", name: "离家模式" },
+  { scene_id: "scene-sleep", name: "睡眠模式" },
+];
+
 export function WorkspacePage() {
-  const [floorplan, setFloorplan] = useState(null);
+  const view3dRef = useRef(null);
+
   const [devices, setDevices] = useState([]);
   const [types, setTypes] = useState([]);
+  const [scenes, setScenes] = useState([]);
   const [powerSummary, setPowerSummary] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [powerAlert, setPowerAlert] = useState(null);
   const [busyCap, setBusyCap] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [wsStatus, setWsStatus] = useState("disconnected");
   const [toast, setToast] = useState(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
@@ -31,26 +41,34 @@ export function WorkspacePage() {
   const [envData, setEnvData] = useState(null);
   const [adaptiveStatus, setAdaptiveStatus] = useState(null);
 
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sceneReasonCard, setSceneReasonCard] = useState(null);
+
   const showToast = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
   }, []);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const fpRes = await apiClient.getFloorplan();
-      if (fpRes.code === 0) setFloorplan(fpRes.data);
-    } catch {
-      showToast("无法连接后端 /api/floorplan，请先启动后端服务");
-    }
-
-    // 组员 1 / 组员 2 负责的接口尚未上线时优雅容错，不阻断画布展示
+  const loadAuxData = useCallback(() => {
     apiClient.listDevices().then((r) => r.code === 0 && setDevices(r.data || [])).catch(() => {});
     apiClient.listFurnitureTypes().then((r) => r.code === 0 && setTypes(r.data || [])).catch(() => {});
+    apiClient.listScenes().then((r) => r.code === 0 && setScenes(r.data || [])).catch(() => {});
     apiClient.getPowerSummary().then((r) => r.code === 0 && setPowerSummary(r.data)).catch(() => {});
     apiClient.getEnvLatest().then((r) => r.code === 0 && setEnvData(r.data)).catch(() => {});
     apiClient.getAdaptiveStatus().then((r) => r.code === 0 && setAdaptiveStatus(r.data)).catch(() => {});
-  }, [showToast]);
+  }, []);
+
+  const editor = useFloorplanEditor({
+    showToast,
+    onAfterMutate: loadAuxData,
+  });
+
+  const { floorplan, reloadFloorplan, syncEditorChanges } = editor;
+
+  const loadAll = useCallback(async () => {
+    await reloadFloorplan();
+    loadAuxData();
+  }, [reloadFloorplan, loadAuxData]);
 
   useEffect(() => {
     loadAll();
@@ -73,6 +91,7 @@ export function WorkspacePage() {
           loadAll();
         } else if (msg.event === "power_overload_alert") {
           setPowerAlert(msg.payload?.reason || "检测到用电过载风险，操作已拦截");
+          setDrawerOpen(true);
         } else if (msg.event === "device_offline_alert") {
           showToast(`设备 ${msg.payload?.deviceId} 已离线`);
           loadAll();
@@ -83,58 +102,23 @@ export function WorkspacePage() {
     return disconnect;
   }, [loadAll, showToast]);
 
+  const effectiveTypes = useMemo(
+    () => (types.length > 0 ? types : FALLBACK_FURNITURE_TYPES),
+    [types]
+  );
   const devicesById = useMemo(
     () => Object.fromEntries(devices.map((d) => [d.device_id || d.deviceId, d])),
     [devices]
   );
   const typesById = useMemo(
-    () => Object.fromEntries(types.map((t) => [t.type_id, t])),
-    [types]
+    () => Object.fromEntries(effectiveTypes.map((t) => [t.type_id, t])),
+    [effectiveTypes]
   );
 
   const selectedItem = useMemo(
     () => (floorplan?.furniture || []).find((f) => f.furniture_id === selectedId) || null,
     [floorplan, selectedId]
   );
-
-  const handleMoveFurniture = useCallback(
-    async (furnitureId, x, y, commit) => {
-      setFloorplan((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          furniture: prev.furniture.map((f) =>
-            f.furniture_id === furnitureId ? { ...f, x, y } : f
-          ),
-        };
-      });
-      if (commit) {
-        try {
-          await apiClient.updateFurniture(furnitureId, { x, y });
-          showToast("坐标已同步保存");
-        } catch {
-          showToast("坐标保存失败");
-        }
-      }
-    },
-    [showToast]
-  );
-
-  const handleSaveFloorplan = useCallback(async () => {
-    if (!floorplan) return;
-    setSaving(true);
-    try {
-      const res = await apiClient.saveFloorplan(floorplan);
-      if (res.code === 0) {
-        setFloorplan(res.data);
-        showToast("平面图已持久化保存");
-      }
-    } catch {
-      showToast("平面图保存失败");
-    } finally {
-      setSaving(false);
-    }
-  }, [floorplan, showToast]);
 
   const handleSendCommand = useCallback(
     async (deviceId, capability, value) => {
@@ -145,6 +129,7 @@ export function WorkspacePage() {
         if (res.code === 5004 || res.data?.status === "power_blocked") {
           const reason = res.data?.error || res.message || "用电安全拦截：功率超限";
           setPowerAlert(reason);
+          setDrawerOpen(true);
           showToast("已被用电安全守卫拦截");
         } else if (res.code !== 0 || res.data?.status !== "success") {
           showToast(res.data?.error || res.message || "指令执行失败");
@@ -153,7 +138,7 @@ export function WorkspacePage() {
         }
         loadAll();
       } catch {
-        showToast("后端控制接口 /api/devices/{id}/commands 尚未就绪");
+        showToast("后端控制接口 /api/devices/{id}/commands 待组员联调接入");
       } finally {
         setBusyCap(null);
       }
@@ -161,44 +146,126 @@ export function WorkspacePage() {
     [loadAll, showToast]
   );
 
+  const handleQuickTriggerScene = useCallback(
+    async (scene) => {
+      try {
+        const res = await apiClient.triggerScene(scene.scene_id);
+        if (res.code === 0 && res.data) {
+          setSceneReasonCard({
+            title: `${res.data.scene_name || scene.name} · 动态温控与错峰依据`,
+            text: res.data.reasoning || "已按当前季节、温湿度与分回路功率上限自动编排并错峰下发动作。",
+          });
+          loadAll();
+        } else {
+          showToast(res.message || "场景触发失败");
+        }
+      } catch {
+        setSceneReasonCard({
+          title: `${scene.name} · 待后端策略接口联调`,
+          text: "后端 POST /api/scenes/{id}/trigger 接入后，此处将实时展示四季动态温控（1℃ 滞回）与大功率电器自动错峰延时依据。",
+        });
+      }
+    },
+    [loadAll, showToast]
+  );
+
+  const handleLocateIn3D = useCallback((item) => {
+    setInventoryOpen(false);
+    setSelectedId(item.furniture_id);
+    setDrawerOpen(true);
+    setTimeout(() => {
+      view3dRef.current?.focusFurniture(item);
+    }, 150);
+  }, []);
+
   const smartItems = (floorplan?.furniture || []).filter((f) => f.device_id);
+  const dockScenes = scenes.length > 0 ? scenes.slice(0, 3) : DEFAULT_QUICK_SCENES;
 
   return (
-    <div className="workspace-shell">
-      <header className="glass-card topbar">
-        <div>
-          <h1 className="brand-title">智能家居与居家用电安全控制台</h1>
-          <p className="brand-sub">点选电器直接控制参数 · 防多台大功率电器并发过载</p>
+    <div className="sh-viewport">
+      {/* 一体化 3D 实景房屋与内置“空间布局” 2D 编辑器 */}
+      <NeonPlan3DView
+        ref={view3dRef}
+        floorplan={floorplan}
+        devicesById={devicesById}
+        typesById={typesById}
+        envData={envData}
+        onSaveFloorplan={syncEditorChanges}
+        onSendCommand={handleSendCommand}
+        onSelectFurnitureById={(furnId) => {
+          setSelectedId(furnId);
+          setPowerAlert(null);
+          setDrawerOpen(true);
+        }}
+        showToast={showToast}
+      />
+
+      {/* 底部居中：F5 调节依据浮窗 + 用电负荷状态胶囊 + 控家液态玻璃 Dock（顶部完全留给 3D/空间布局原生工具栏，零遮挡） */}
+      <div className="sh-dock-wrap">
+        {sceneReasonCard && (
+          <div className="sh-reason-card">
+            <div style={{ flex: 1 }}>
+              <b>{sceneReasonCard.title}</b>
+              <div>{sceneReasonCard.text}</div>
+            </div>
+            <button
+              className="sh-reason-close"
+              onClick={() => setSceneReasonCard(null)}
+              title="关闭"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div className="sh-float-pill" style={{ padding: "5px 12px" }}>
+          <PowerSafetyBar summary={powerSummary} wsStatus={wsStatus} />
         </div>
-        <PowerSafetyBar summary={powerSummary} wsStatus={wsStatus} />
-        <div style={{ display: "flex", gap: 8 }}>
-          <button className="pill-btn" onClick={() => setSceneModalOpen(true)}>
+
+        <nav className="sh-dock" aria-label="智能家居核心控制栏">
+          {dockScenes.map((sc) => (
+            <button
+              key={sc.scene_id}
+              className="sh-dock-btn"
+              onClick={() => handleQuickTriggerScene(sc)}
+            >
+              {sc.name}
+            </button>
+          ))}
+
+          <span className="sh-dock-sep" />
+
+          <button className="sh-dock-btn" onClick={() => setSceneModalOpen(true)}>
             场景 / 用电阈值
           </button>
-          <button className="pill-btn" onClick={() => setInventoryOpen(true)}>
-            物品清单 / 导入导出
+          <button className="sh-dock-btn" onClick={() => setInventoryOpen(true)}>
+            设备清单
           </button>
-          <button className="pill-btn active" onClick={() => setLoginOpen(true)}>
+          <button
+            className={`sh-dock-btn ${drawerOpen ? "active" : ""}`}
+            onClick={() => setDrawerOpen((v) => !v)}
+          >
+            {drawerOpen ? "收起控制" : `电器控制 (${smartItems.length})`}
+          </button>
+
+          <span className="sh-dock-sep" />
+
+          <button className="sh-dock-btn active" onClick={() => setLoginOpen(true)}>
             {currentUser ? currentUser.display_name : "口令登录"}
           </button>
+        </nav>
+      </div>
+
+      {/* 右侧平滑滑出液态玻璃抽屉（v3.0 直接控电器 + 历史功率曲线 + E1 环境接管） */}
+      <aside className={`sh-drawer ${drawerOpen ? "sh-open" : ""}`}>
+        <div className="sh-head">
+          <h3>{selectedItem ? selectedItem.name : "电器控制与环境看板"}</h3>
+          <button className="sh-close" onClick={() => setDrawerOpen(false)} title="收起抽屉">
+            ✕
+          </button>
         </div>
-      </header>
 
-      <main className="workspace-body">
-        <FloorplanCanvas
-          floorplan={floorplan}
-          devicesById={devicesById}
-          selectedFurnitureId={selectedId}
-          onSelectFurniture={(item) => {
-            setSelectedId(item.furniture_id);
-            setPowerAlert(null);
-          }}
-          onMoveFurniture={handleMoveFurniture}
-          onSaveFloorplan={handleSaveFloorplan}
-          saving={saving}
-        />
-
-        <aside className="glass-card side-panel">
+        <div className="sh-drawer-body">
           <DeviceControlPanel
             selectedItem={selectedItem}
             device={selectedItem?.device_id ? devicesById[selectedItem.device_id] : null}
@@ -219,7 +286,7 @@ export function WorkspacePage() {
                 showToast(`已恢复 ${roomId} 自动策略`);
                 loadAll();
               } catch {
-                showToast("后端 /api/adaptive/override/release 尚未就绪");
+                showToast("后端 /api/adaptive/override/release 待组员联调接入");
               }
             }}
           />
@@ -239,10 +306,14 @@ export function WorkspacePage() {
                     onClick={() => {
                       setSelectedId(item.furniture_id);
                       setPowerAlert(null);
+                      view3dRef.current?.focusFurniture(item);
                     }}
                   >
                     <span>{item.name}</span>
-                    <span className="tabular" style={{ color: pw > 0 ? "var(--glass-status-ok)" : "var(--glass-text-muted)" }}>
+                    <span
+                      className="tabular"
+                      style={{ color: pw > 0 ? "var(--glass-status-ok)" : "var(--glass-text-muted)" }}
+                    >
                       {pw > 0 ? `${pw}W` : "待机"}
                     </span>
                   </button>
@@ -250,8 +321,8 @@ export function WorkspacePage() {
               })}
             </div>
           </div>
-        </aside>
-      </main>
+        </div>
+      </aside>
 
       <SceneAndPowerModal
         open={sceneModalOpen}
@@ -265,6 +336,9 @@ export function WorkspacePage() {
         open={inventoryOpen}
         rooms={floorplan?.rooms || []}
         types={types}
+        devicesById={devicesById}
+        onSendCommand={handleSendCommand}
+        onLocateIn3D={handleLocateIn3D}
         onClose={() => setInventoryOpen(false)}
         onChanged={loadAll}
         showToast={showToast}

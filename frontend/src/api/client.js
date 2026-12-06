@@ -1,5 +1,5 @@
 /**
- * 展示层统一 HTTP + WebSocket 客户端（严格遵循 docs/api-contract.md v2.0）。
+ * 展示层统一 HTTP + WebSocket 客户端（严格遵循 docs/api-contract.md v3.0）。
  * 严禁在前端编写温控或过载业务规则，所有状态与拦截结果一律以服务端为准。
  */
 import { API_ENDPOINTS } from "./endpoints.js";
@@ -40,6 +40,8 @@ export const apiClient = {
   saveFloorplan: (payload) =>
     request(API_ENDPOINTS.floorplan, { method: "PUT", body: JSON.stringify(payload) }),
   listRooms: () => request(API_ENDPOINTS.rooms),
+  createRoom: (data) =>
+    request(API_ENDPOINTS.rooms, { method: "POST", body: JSON.stringify(data) }),
   listFurnitureTypes: () => request(API_ENDPOINTS.furnitureTypes),
   listFurniture: (params = {}) => {
     const qs = new URLSearchParams(

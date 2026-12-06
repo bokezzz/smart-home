@@ -1,4 +1,4 @@
-# 前后端与模拟器接口契约（v2.0 用电安全聚焦版）
+# 前后端与模拟器接口契约（v3.0 用电安全聚焦版）
 
 > **说明**：本文件是三人并行开发的唯一接口基准，对应范围：**必做 F1～F5 + 核心特色「居家用电安全（防大功率电器并发过载与错峰调度）」+ E1 环境感知与自适应 + 单家庭口令登录**（已按评审反馈移除 E3 语音/自然语言控制与多角色权限）。
 
@@ -82,7 +82,25 @@
 
 ## 5. 设备直接控制、实时参数与历史查询（F4，M2.1 / M2.3 / M5.2 / M6 / M7）
 
-- `GET /api/devices`：返回全部设备实例、所属房间与回路 `circuit`、`online` 状态、额定功率 `rated_power_w`、实时功率 `current_power_w`、完整 `state` 字典及 `updated_at`（供 UI 直接控电器与查看参数）。
+- `GET /api/devices`：返回全部设备实例、所属房间与回路 `circuit`、`online` 状态、额定功率 `rated_power_w`、实时功率 `current_power_w`、完整 `state` 字典及 `updated_at`（供 UI 直接控电器与查看参数；注意列表字段采用 snake_case `device_id`）。
+  ```json
+  [
+    {
+      "device_id": "dev-cooker-1",
+      "furniture_id": "furn-cooker-1",
+      "room_id": "room-kitchen",
+      "type_id": "induction_cooker",
+      "name": "厨房电磁炉",
+      "circuit": "kitchen",
+      "online": true,
+      "rated_power_w": 2200,
+      "current_power_w": 2200,
+      "state": { "power": true, "heat_level": 7, "power_w": 2200 },
+      "last_seen_at": "2026-12-06T14:25:00+08:00",
+      "updated_at": "2026-12-06T14:25:00+08:00"
+    }
+  ]
+  ```
 - `POST /api/devices/{id}/commands`：下发统一四元组控制命令；若为开机指令，先经 **M9 用电安全守卫** 校验总功率、回路上限、并发大功率台数与错峰窗口。
   - 请求：
     ```json
@@ -126,9 +144,34 @@
 
 ## 6. 一键场景与动态温控/错峰启动（F5，M3.2 / M8.1 / M8.2 / M9）
 
-- `GET /api/scenes`：获取已配置的场景列表（内置回家、离家、睡眠，支持自定义新增）。
-- `POST /api/scenes`：新增场景配置（含名称、条件、动作集与可选延时 `delay_ms`、是否启用动态温控与自动错峰）。
-- `PUT /api/scenes/{id}`：修改已有场景动作集或温控阈值配置（**支撑答辩现场即兴修改并生效**）。
+- `GET /api/scenes`：获取已配置的场景列表（后端将数据库 `scenes.config_json` 扁平展开为顶层字段返回，含内置回家、离家、睡眠与自定义场景）。
+  ```json
+  [
+    {
+      "scene_id": "scene-home",
+      "name": "回家模式",
+      "use_dynamic_thermal": true,
+      "auto_stagger_high_power": true,
+      "actions": [
+        { "deviceId": "dev-light-living", "capability": "power", "value": true, "delay_ms": 0 },
+        { "deviceId": "dev-ac-living", "capability": "power", "value": true, "delay_ms": 0 }
+      ],
+      "updated_at": "2026-12-06T00:00:00+08:00"
+    }
+  ]
+  ```
+- `POST /api/scenes`：新增场景配置（前端提交扁平字段 `name`、`use_dynamic_thermal`、`auto_stagger_high_power`、`actions`，后端打包落入 `scenes.config_json`）。
+  ```json
+  {
+    "name": "节能观影模式",
+    "use_dynamic_thermal": true,
+    "auto_stagger_high_power": true,
+    "actions": [
+      { "deviceId": "dev-light-living", "capability": "brightness", "value": 20, "delay_ms": 0 }
+    ]
+  }
+  ```
+- `PUT /api/scenes/{id}`：修改已有场景名称、动作集或温控/错峰配置（请求体结构同 `POST`，**支撑答辩现场即兴修改并生效**）。
 - `DELETE /api/scenes/{id}`：删除自定义场景。
 - `POST /api/scenes/{id}/trigger`：一键触发场景，自动为场景内大功率电器注入错峰延时 `delay_ms`，返回执行明细及**动态温控调节依据**：
   ```json
@@ -158,7 +201,40 @@
 ## 8. 环境感知与自适应策略（E1，M3.3 / M8.3）
 
 - `GET /api/env/latest`：获取最新季节、室外温度及各房间温湿度、光照、人体存在、传感器在线状态。
-- `GET /api/adaptive/status`：获取当前 E1 自适应开关、各房间规则阈值、冲突仲裁优先级（**用电安全 > 手动接管 > 舒适 > 节能**）及手动接管让位倒计时。
+  ```json
+  {
+    "season": "summer",
+    "outdoor_temp": 33.5,
+    "rooms": [
+      {
+        "room_id": "room-living",
+        "room_name": "客厅",
+        "temp": 28.5,
+        "humidity": 68.0,
+        "illuminance": 240.0,
+        "occupancy": true,
+        "sensor_online": true,
+        "updated_at": "2026-12-06T14:25:00+08:00"
+      }
+    ]
+  }
+  ```
+- `GET /api/adaptive/status`：获取当前 E1 自适应开关、各房间规则阈值、冲突仲裁优先级（**用电安全 > 手动接管 > 舒适 > 节能**）及房间级手动接管让位截止时间。
+  ```json
+  {
+    "enabled": true,
+    "rules": {
+      "low_light_lux": 100,
+      "high_humidity_pct": 75,
+      "unoccupied_off_minutes": 10,
+      "hysteresis": 1.0
+    },
+    "priority_order": ["power_safety", "manual_override", "comfort", "energy_saving"],
+    "manual_overrides": {
+      "room-living": "2026-12-06T15:30:00+08:00"
+    }
+  }
+  ```
 - `PUT /api/adaptive/config`：在线修改 E1 阈值（暗光开灯、高湿除湿、无人延时关闭等）。
 - `POST /api/adaptive/override/release`：提前结束某房间的手动接管窗口，恢复自动策略（请求：`{ "room_id": "room-living" }`）。
 

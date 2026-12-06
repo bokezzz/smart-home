@@ -1,17 +1,19 @@
-/* 简约克制 · 浅色液态玻璃卡片 UI（严格遵循 docs/ui-style-guide.md） */
+/* 简约克制 · 浅色液态玻璃卡片 UI（完整对齐 frontend-library 与 docs/ui-style-guide.md） */
 :root {
   --glass-canvas-bg: #f5f5f7;
-  --glass-bg: rgba(255, 255, 255, 0.62);
-  --glass-bg-strong: rgba(255, 255, 255, 0.78);
+  --glass-bg: rgba(255, 255, 255, 0.64);
+  --glass-bg-strong: rgba(246, 247, 249, 0.88);
   --glass-pill-active: rgba(255, 255, 255, 0.94);
-  --glass-blur: saturate(180%) blur(22px);
-  --glass-border: rgba(255, 255, 255, 0.76);
-  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04);
+  --glass-blur: saturate(180%) blur(24px);
+  --glass-blur-heavy: saturate(180%) blur(32px);
+  --glass-border: rgba(255, 255, 255, 0.82);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04);
   --glass-divider: rgba(0, 0, 0, 0.08);
-  --glass-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04);
-  --glass-shadow-pill: 0 2px 10px rgba(0, 0, 0, 0.07);
+  --glass-shadow-card: 0 10px 30px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --glass-shadow-drawer: 0 18px 48px rgba(0, 0, 0, 0.14);
+  --glass-shadow-pill: 0 2px 10px rgba(0, 0, 0, 0.08), inset 0 1px 0 #ffffff;
   --glass-text-primary: #1d1d1f;
-  --glass-text-secondary: #5e5e63;
+  --glass-text-secondary: #4a4a4f;
   --glass-text-muted: #6e6e73;
   --glass-status-ok: #16a34a;
   --glass-status-warn: #d97706;
@@ -33,10 +35,13 @@ body,
 #root {
   margin: 0;
   padding: 0;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
   font-family: var(--glass-font);
+  font-variant-numeric: tabular-nums;
   color: var(--glass-text-primary);
-  background: linear-gradient(160deg, #f5f5f7 0%, #e9ecf2 100%);
+  background: radial-gradient(circle at 20% 15%, #fbfcfd 0%, #f1f3f7 52%, #e4e8f0 100%);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -53,50 +58,334 @@ body,
   box-shadow: var(--glass-specular), var(--glass-shadow-card);
 }
 
-.workspace-shell {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  height: 100%;
-  padding: 16px;
-  gap: 14px;
+/* ===== 全屏沉浸式空间容器（搬自 frontend-library 视觉外壳） ===== */
+.sh-viewport {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
 }
 
-.topbar {
+.sh-canvas-backdrop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 74px 28px 92px;
+}
+
+.floorplan-svg {
+  width: 100%;
+  height: 100%;
+  max-width: 1180px;
+  max-height: 100%;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.56);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 16px 44px rgba(15, 23, 42, 0.08);
+  transition: border-color 0.16s var(--glass-ease), box-shadow 0.16s var(--glass-ease);
+}
+
+.floorplan-svg.drag-over {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18), 0 16px 44px rgba(15, 23, 42, 0.10);
+}
+
+/* ===== 顶部轻悬浮液态玻璃条 ===== */
+.sh-topbar {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  right: 16px;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 18px;
-  border-radius: var(--glass-radius-card);
+  gap: 12px;
+  pointer-events: none;
+}
+
+.sh-float-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: var(--glass-radius-pill);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular), var(--glass-shadow-card);
 }
 
 .brand-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.brand-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--glass-text-muted);
+  white-space: nowrap;
+}
+
+/* ===== 左侧悬浮可折叠家具库 ===== */
+.sh-left-palette {
+  position: fixed;
+  top: 68px;
+  left: 16px;
+  z-index: 42;
+  width: 212px;
+  max-height: calc(100vh - 166px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular), var(--glass-shadow-card);
+  overflow: hidden;
+  transition: transform 260ms var(--glass-ease), opacity 200ms ease;
+}
+
+.sh-left-palette.sh-collapsed {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-18px, 0, 0) scale(0.97);
+}
+
+.sh-palette-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 12px 9px 14px;
+  border-bottom: 1px solid var(--glass-divider);
+}
+
+.sh-palette-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sh-palette-list {
+  padding: 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.palette-chip {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--glass-text-primary);
+  border-radius: 11px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: grab;
+  transition: background-color 150ms ease, transform 120ms var(--glass-ease), box-shadow 150ms ease;
+}
+
+.palette-chip:hover {
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.palette-chip:active {
+  cursor: grabbing;
+  transform: scale(0.98);
+}
+
+.palette-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ===== 底部居中液态玻璃 Dock（1:1 搬自 smart-home-ui.js） ===== */
+.sh-dock-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.sh-floating-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(246, 247, 249, 0.92);
+  -webkit-backdrop-filter: saturate(180%) blur(28px);
+  backdrop-filter: saturate(180%) blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 10px 32px rgba(0, 0, 0, 0.10);
+  color: var(--glass-text-primary);
+  font-size: 12.5px;
+}
+
+.sh-dock {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.66);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 10px 30px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.04);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.sh-dock-btn {
+  border: 0;
+  background: transparent;
+  color: #4a4a4f;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 180ms var(--glass-ease), color 160ms ease, transform 140ms ease, box-shadow 180ms ease;
+}
+
+.sh-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.68);
+  color: #1d1d1f;
+}
+
+.sh-dock-btn:active {
+  transform: scale(0.97);
+}
+
+.sh-dock-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sh-dock-btn.active,
+.sh-dock-btn[aria-pressed="true"] {
+  background: var(--glass-pill-active);
+  color: #1d1d1f;
+  font-weight: 600;
+  box-shadow: var(--glass-shadow-pill);
+}
+
+.sh-dock-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(0, 0, 0, 0.09);
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+/* ===== 右侧平滑滑出液态玻璃抽屉（1:1 搬自 smart-home-ui.js） ===== */
+.sh-drawer {
+  position: fixed;
+  top: 68px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(376px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  background: rgba(246, 247, 249, 0.90);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--glass-shadow-drawer);
+  color: var(--glass-text-primary);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(28px, 0, 0) scale(0.97);
+  transform-origin: top right;
+  transition: transform 300ms var(--glass-ease), opacity 220ms ease;
+}
+
+.sh-drawer.sh-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.sh-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--glass-divider);
+}
+
+.sh-head h3 {
+  margin: 0;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 
-.brand-sub {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--glass-text-muted);
-}
-
-.workspace-body {
+.sh-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+  color: #1d1d1f;
+  cursor: pointer;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 14px;
-  min-height: 0;
+  place-items: center;
+  font-size: 13px;
 }
 
-.canvas-panel {
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-  min-height: 0;
+.sh-close:hover {
+  background: rgba(255, 255, 255, 0.96);
 }
 
+.sh-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 16px 16px;
+}
+
+/* ===== 通用面板与控件样式（兼容全部现有子组件与弹窗） ===== */
 .panel-header {
   display: flex;
   align-items: center;
@@ -113,32 +402,6 @@ body,
   letter-spacing: -0.02em;
 }
 
-.canvas-stage {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 12px;
-}
-
-.floorplan-svg {
-  width: 100%;
-  height: 100%;
-  max-height: 580px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.52);
-  border: 1px solid var(--glass-divider);
-}
-
-.side-panel {
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-  overflow-y: auto;
-  min-height: 0;
-}
-
 .section-block {
   padding: 12px 0;
   border-bottom: 1px solid var(--glass-divider);
@@ -150,15 +413,15 @@ body,
 
 .pill-btn {
   appearance: none;
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg-strong);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.78);
   color: var(--glass-text-primary);
   border-radius: var(--glass-radius-pill);
-  padding: 6px 14px;
+  padding: 5px 12px;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: transform 0.12s var(--glass-ease), box-shadow 0.16s var(--glass-ease);
+  transition: transform 0.12s var(--glass-ease), box-shadow 0.16s var(--glass-ease), background-color 0.15s ease;
 }
 
 .pill-btn:hover {
@@ -179,18 +442,15 @@ body,
 .power-bar-wrap {
   display: flex;
   align-items: center;
-  gap: 14px;
-  flex: 1;
-  max-width: 560px;
+  gap: 12px;
 }
 
 .power-meter {
-  flex: 1;
-  min-width: 160px;
+  min-width: 150px;
 }
 
 .power-meter-track {
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.08);
   overflow: hidden;
@@ -205,7 +465,7 @@ body,
 
 .circuit-chips {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -213,9 +473,10 @@ body,
   font-size: 11px;
   padding: 3px 9px;
   border-radius: var(--glass-radius-pill);
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.74);
   border: 1px solid var(--glass-divider);
   color: var(--glass-text-secondary);
+  white-space: nowrap;
 }
 
 .chip.ok {
@@ -241,12 +502,12 @@ body,
 .param-item {
   padding: 8px 10px;
   border-radius: var(--glass-radius-control);
-  background: rgba(255, 255, 255, 0.56);
+  background: rgba(255, 255, 255, 0.65);
   border: 1px solid var(--glass-divider);
 }
 
 .param-label {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--glass-text-muted);
 }
 
@@ -270,7 +531,7 @@ body,
 }
 
 .control-row input[type="range"] {
-  width: 150px;
+  width: 148px;
 }
 
 .control-row select {
@@ -295,21 +556,24 @@ body,
 
 .toast-banner {
   position: fixed;
-  bottom: 20px;
+  top: 66px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 9px 16px;
+  padding: 8px 16px;
   border-radius: var(--glass-radius-pill);
   font-size: 13px;
+  font-weight: 500;
   z-index: 120;
+  background: rgba(255, 255, 255, 0.82);
+  pointer-events: none;
 }
 
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(29, 29, 31, 0.22);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.18);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -325,6 +589,7 @@ body,
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: rgba(246, 247, 249, 0.94);
 }
 
 .filter-bar {
@@ -338,7 +603,7 @@ body,
 .glass-input {
   border: 1px solid var(--glass-divider);
   border-radius: var(--glass-radius-control);
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.86);
   padding: 6px 10px;
   font-size: 12px;
   color: var(--glass-text-primary);
@@ -373,4 +638,164 @@ body,
   * {
     transition: none !important;
   }
+}
+
+/* ===== M1.2 3D 实景视口容器与主题切换胶囊 ===== */
+.np3d-stage-wrap {
+  position: absolute;
+  inset: 0;
+  background: #f5f5f7;
+}
+
+.np3d-mount {
+  width: 100%;
+  height: 100%;
+}
+
+.np3d-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 20px;
+  font-size: 13px;
+  z-index: 20;
+}
+
+.np3d-theme-pill {
+  position: fixed;
+  left: 16px;
+  bottom: 18px;
+  z-index: 44;
+  gap: 5px;
+  padding: 5px 10px;
+}
+
+/* ===== 场景动态调节依据浮窗（移植自 smart-home-ui.js） ===== */
+.sh-reason-card {
+  pointer-events: auto;
+  max-width: 560px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: rgba(246, 247, 249, 0.92);
+  -webkit-backdrop-filter: saturate(180%) blur(28px);
+  backdrop-filter: saturate(180%) blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 10px 32px rgba(0, 0, 0, 0.10);
+  color: #1d1d1f;
+  font-size: 12.5px;
+  line-height: 1.55;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sh-reason-card b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 3px;
+  letter-spacing: -0.01em;
+}
+
+.sh-reason-close {
+  border: 0;
+  background: transparent;
+  color: #6e6e73;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.sh-reason-close:hover {
+  color: #1d1d1f;
+}
+
+/* ===== 分段切换器与卡片式设备清单（移植自 smart-home-ui.js） ===== */
+.sh-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.sh-seg button {
+  border: 0;
+  background: transparent;
+  color: #5e5e63;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.sh-seg button.active {
+  background: #ffffff;
+  color: #1d1d1f;
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.inv-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+  padding: 4px 2px 10px;
+}
+
+.inv-card {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 14px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inv-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inv-card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--glass-text-primary);
+}
+
+.inv-card-meta {
+  font-size: 11.5px;
+  color: var(--glass-text-muted);
+  margin-top: 2px;
+}
+
+.inv-card-slider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--glass-text-secondary);
+  padding-top: 2px;
+}
+
+.inv-card-slider input[type="range"] {
+  flex: 1;
+}
+
+.inv-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
 }

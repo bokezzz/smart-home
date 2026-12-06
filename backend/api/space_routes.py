@@ -170,7 +170,7 @@ def update_furniture(
     payload: FurnitureUpdatePayload,
     repo: FurnitureRepository = Depends(_get_furniture_repo),
 ) -> ApiResponse[dict[str, Any]]:
-    updated = repo.update_furniture(furniture_id, payload.model_dump(exclude_none=True))
+    updated = repo.update_furniture(furniture_id, payload.model_dump(exclude_unset=True))
     if updated is None:
         return ApiResponse(code=4040, message=f"未找到家具: {furniture_id}", data=None)
     return ApiResponse(data=updated)

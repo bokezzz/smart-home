@@ -1,5 +1,5 @@
 /**
- * 展示层唯一后端通信出口（HTTP + WS），严格对齐 docs/api-contract.md（v2.0 用电安全聚焦版）。
+ * 展示层唯一后端通信出口（HTTP + WS），严格对齐 docs/api-contract.md（v3.0 用电安全聚焦版）。
  * 归属：组长
  */
 export const API_ENDPOINTS = {

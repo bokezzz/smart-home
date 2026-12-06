@@ -184,11 +184,9 @@ class SQLiteFloorplanRepository(FloorplanRepository):
                     ),
                 )
 
-            # 按 ID 增量更新家具坐标（不清空重建，保留 devices 绑定与历史日志）
+            # 按 ID 增量更新或新增家具（不清空重建，保留 devices 绑定与历史日志）
             for item in payload.get("furniture", []):
-                f_id = item.get("furniture_id")
-                if not f_id:
-                    continue
+                f_id = item.get("furniture_id") or f"furn-{uuid.uuid4().hex[:8]}"
                 exists = self.conn.execute(
                     "SELECT 1 FROM furniture WHERE furniture_id = ?", (f_id,)
                 ).fetchone()
@@ -210,10 +208,61 @@ class SQLiteFloorplanRepository(FloorplanRepository):
                             f_id,
                         ),
                     )
-                    if item.get("room_id") is not None:
+                    self.conn.execute(
+                        "UPDATE devices SET room_id = ?, name = ?, updated_at = ? WHERE furniture_id = ?",
+                        (item.get("room_id"), str(item.get("name", "")), now_iso, f_id),
+                    )
+                elif item.get("type_id"):
+                    ft = self.conn.execute(
+                        "SELECT name, category, is_smart FROM furniture_types WHERE type_id = ?",
+                        (item["type_id"],),
+                    ).fetchone()
+                    if ft is None:
+                        continue
+                    f_name = str(item.get("name") or ft["name"])
+                    self.conn.execute(
+                        """
+                        INSERT INTO furniture (furniture_id, type_id, room_id, name, x, y, z, rotation, extra_json)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            f_id,
+                            item["type_id"],
+                            item.get("room_id"),
+                            f_name,
+                            float(item.get("x", 0.0) or 0.0),
+                            float(item.get("y", 0.0) or 0.0),
+                            float(item.get("z", 0.0) or 0.0),
+                            float(item.get("rotation", 0.0) or 0.0),
+                            json.dumps(item.get("extra", {}), ensure_ascii=False),
+                        ),
+                    )
+                    if bool(ft["is_smart"]):
+                        dev_id = str(item.get("device_id") or f"dev-{uuid.uuid4().hex[:8]}")
+                        default_circuit = (
+                            "kitchen"
+                            if ft["category"] == "kitchen"
+                            else ("ac" if ft["category"] == "climate" else "general")
+                        )
                         self.conn.execute(
-                            "UPDATE devices SET room_id = ?, name = ?, updated_at = ? WHERE furniture_id = ?",
-                            (item.get("room_id"), str(item.get("name", "")), now_iso, f_id),
+                            """
+                            INSERT INTO devices (
+                                device_id, furniture_id, room_id, type_id, name, circuit,
+                                online, current_power_w, state_json, last_seen_at, updated_at
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)
+                            """,
+                            (
+                                dev_id,
+                                f_id,
+                                item.get("room_id"),
+                                item["type_id"],
+                                f_name,
+                                str(item.get("circuit") or default_circuit),
+                                json.dumps({"power": False, "power_w": 0}, ensure_ascii=False),
+                                now_iso,
+                                now_iso,
+                            ),
                         )
 
         return self.get_floorplan()

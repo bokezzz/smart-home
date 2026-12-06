@@ -1017,7 +1017,7 @@ export class Fp3dEditor extends LitElement {
   /** Sync the side-by-side 3D camera target with the 2D plan viewport center when panning. */
   private sync3dPan(): void {
     if (!this._split || this.houseTool) return;
-    const svg = this.renderRoot.querySelector<SVGSVGElement>("svg.fp3d-svg");
+    const svg = this.renderRoot.querySelector<SVGSVGElement>("svg.fp3d-plan");
     const v3d = this.renderRoot.querySelector<HTMLElement & { panTo?: (x: number, z: number) => void }>(".fp3d-editor-3d fp3d-view3d");
     if (!svg || !v3d?.panTo) return;
     const rect = svg.getBoundingClientRect();
@@ -1554,7 +1554,7 @@ export class Fp3dEditor extends LitElement {
   }
 
   private localPoint(e: PointerEvent | WheelEvent): [number, number] {
-    const rect = (this.renderRoot.querySelector("svg") as SVGSVGElement).getBoundingClientRect();
+    const rect = (this.renderRoot.querySelector("svg.fp3d-plan") as SVGSVGElement).getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top];
   }
 
@@ -5130,7 +5130,7 @@ export class Fp3dEditor extends LitElement {
   /** Center the 2D plan viewport onto the item selected in the side-by-side 3D view. */
   private center2dItem(kind: "room" | "furniture" | "device", id: string): void {
     const pos = this.itemCoords(kind, id);
-    const svg = this.renderRoot.querySelector<SVGSVGElement>("svg.fp3d-svg");
+    const svg = this.renderRoot.querySelector<SVGSVGElement>("svg.fp3d-plan");
     if (!pos || !svg) return;
     const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return;

@@ -12,9 +12,9 @@
 
 ```text
 smart-home/
-├── frontend/               # 【展示层 · 组长】M1~M3（2D/3D画布、直接控电器与参数面板、全屋用电安全看板）
-│   └── src/                # 模块化业务代码（api / stores / pages / components）
-├── frontend-library/       # 【前端素材库】归档的前期原型（NeonPlan 3D 源码、142/260/352㎡例房、液态玻璃 UI 参考）
+├── frontend/               # 【展示层 · 组长】M1~M3（3D/2D双视口画布、液态玻璃Dock与抽屉、直接控电器、用电安全看板）
+│   └── src/                # 模块化业务代码（api / hooks / pages / components/canvas/renderer3d）
+├── frontend-library/       # 【3D渲染底座与样板库】NeonPlan 3D 编译产物（由 Vite 插件按需挂载）与 142/260/352㎡ 样板户型
 ├── backend/                # 【后端服务 · FastAPI】按架构层严格分包
 │   ├── api/                # 薄路由层（space_routes 组长 / auth+device_routes 组员1 / strategy+internal_routes 组员2）
 │   ├── strategy/           # 【策略层 · 组员2】M8 动态温控与E1自适应 / M9 居家用电安全与防并发过载
