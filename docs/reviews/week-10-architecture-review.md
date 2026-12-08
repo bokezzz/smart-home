@@ -103,12 +103,12 @@ v2.1 新架构在顶层分层（展示层 → 策略层 → 控制层 → 设备
 ### R07. 修复 CORS 配置并补齐 WebSocket 与内部上报接口鉴权
 - **归属**：组员 1（`main.py`、`ws_manager.py`、`config.py`）+ 组员 2（`internal_routes.py`）
 - **涉及文件**：`backend/main.py`、`backend/control/ws_manager.py`、`backend/config.py`、`backend/api/internal_routes.py`
-- **现状问题**：`allow_origins=["*"]` 与 `allow_credentials=True` 同时配置违反浏览器 CORS 规范；`/ws/state` 无鉴权且未对 `guest` 屏蔽非公共房间；`/api/internal/*` 缺少调用来源校验。
+- **现状问题**：`allow_origins=["*"]` 与 `allow_credentials=True` 同时配置违反浏览器 CORS 规范；`/ws/state` 无鉴权；`/api/internal/*` 缺少调用来源校验。
 - **修复步骤**：
-  - [ ] 将 CORS 来源改为从 `settings` 读取的白名单（默认 `["http://localhost:5173", "http://127.0.0.1:5173"]`）。
-  - [ ] `/ws/state` 握手时校验 `?token=...`，在 `WSManager` 记录每个连接的 `role`，推送设备状态时对 `guest` 过滤 `is_public=0` 的房间设备。
-  - [ ] `config.py` 增加 `internal_api_token`，`/api/internal/*` 校验请求头 `X-Internal-Token`，模拟器上报请求同步携带。
-- **验收标准**：未登录无法连接 `/ws/state`；`guest` 收不到卧室设备更新；缺少内部 Token 调用 `/api/internal/*` 返回 401/403。
+  - [x] 将 CORS 来源改为从 `settings` 读取的白名单（默认 `["http://localhost:5173", "http://127.0.0.1:5173"]`）。
+  - [x] `/ws/state` 握手时校验 `?token=...`（v3.0 变更说明：已按评审反馈移除多角色权限体系，不再保留按房间公开性过滤的逻辑，统一使用单家庭主控 Token 鉴权）。
+  - [x] `config.py` 增加 `internal_api_token`，`/api/internal/*` 校验请求头 `X-Internal-Token`，模拟器上报请求同步携带。
+- **验收标准**：未登录无法连接 `/ws/state`；缺少内部 Token 调用 `/api/internal/*` 返回 401/403。
 
 ### R08. 保持 `FurnitureRepository` 数据层职责纯粹
 - **归属**：组长
