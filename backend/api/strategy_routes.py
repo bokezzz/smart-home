@@ -1,0 +1,424 @@
+"""M8 / M9 策略层薄路由（归属：组员 2）。
+
+严格按 AGENTS.md 第 2 节：本文件只做「请求参数解析 → 调用策略层/仓储层 → 响应包装」，
+不写 SQL、不做温控与过载计算，也不直接访问模拟器。
+
+覆盖 `docs/api-contract.md` 中的策略域端点：
+
+============================  ====================================================
+GET  /api/power/summary       全屋与分回路实时负荷（M9）
+GET  /api/power/config        用电安全阈值配置
+PUT  /api/power/config        在线修改阈值（答辩现场调低上限触发拦截）
+GET  /api/scenes              场景列表（config_json 扁平展开）
+POST /api/scenes              新增场景
+PUT  /api/scenes/{id}         修改场景（部分字段合并，支撑现场即兴修改）
+DELETE /api/scenes/{id}       删除场景（内置场景需 ?force=true）
+POST /api/scenes/{id}/trigger 一键触发：动态温控 + 大功率错峰 + 执行明细
+GET  /api/env/latest          最新室内外环境
+GET  /api/adaptive/status     E1 开关、规则阈值、仲裁优先级、房间接管窗口
+PUT  /api/adaptive/config     在线修改 E1 阈值
+POST /api/adaptive/override/release 提前释放房间手动接管
+============================  ====================================================
+
+说明：状态回写由控制层 + 模拟器上报链路（`/api/internal/*`）负责，本路由只返回执行结果，
+避免策略层重复写设备状态导致单一数据源冲突。
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
+
+from backend.control.dispatcher import CommandDispatcher
+from backend.control.ws_manager import WSManager
+from backend.models.schemas import ApiResponse, PowerSafetyConfig
+from backend.storage.device_repo import DeviceStateRepository, RuleConfigRepository
+from backend.storage.device_repo_sqlite import SQLiteDeviceStateRepository, SQLiteRuleConfigRepository
+from backend.strategy.adaptive_engine import AdaptiveEngine
+from backend.strategy.scene_engine import SceneEngine
+from backend.strategy.safety_guard import PowerSafetyGuard
+from backend.strategy.thermal_policy import DynamicThermalPolicy
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api", tags=["strategy"])
+
+BUILTIN_SCENES = frozenset({"scene-home", "scene-away", "scene-sleep"})
+_CONFLICT_PRIORITY = ("power_safety", "manual_override", "comfort", "energy_saving")
+
+
+# --------------------------------------------------------------------------- 依赖
+
+
+def _repo_from_state(request: Request, attr: str, cache_attr: str, factory: Any) -> Any:
+    repo = getattr(request.app.state, attr, None)
+    if repo is not None:
+        return repo
+    cached = getattr(request.app.state, cache_attr, None)
+    if cached is not None:
+        return cached
+    conn = getattr(request.app.state, "db_conn", None)
+    if conn is None:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=500, detail="服务未初始化数据库连接")
+    cached = factory(conn)
+    setattr(request.app.state, cache_attr, cached)
+    return cached
+
+
+def get_device_repo(request: Request) -> DeviceStateRepository:
+    return _repo_from_state(request, "device_repo", "_fallback_device_repo", SQLiteDeviceStateRepository)
+
+
+def get_rule_repo(request: Request) -> RuleConfigRepository:
+    return _repo_from_state(request, "rule_config_repo", "_fallback_rule_repo", SQLiteRuleConfigRepository)
+
+
+def _get_guard(request: Request) -> PowerSafetyGuard:
+    return getattr(request.app.state, "power_safety_guard", None) or PowerSafetyGuard()
+
+
+def _get_dispatcher(request: Request) -> CommandDispatcher | None:
+    return getattr(request.app.state, "dispatcher", None)
+
+
+def _get_ws_manager(request: Request) -> WSManager | None:
+    return getattr(request.app.state, "ws_manager", None)
+
+
+def _get_adaptive_engine(request: Request) -> AdaptiveEngine:
+    return getattr(request.app.state, "adaptive_engine", None) or AdaptiveEngine()
+
+
+def _to_power_config(raw: dict[str, Any]) -> PowerSafetyConfig:
+    fields = set(PowerSafetyConfig.model_fields)
+    return PowerSafetyConfig(**{k: v for k, v in raw.items() if k in fields})
+
+
+# --------------------------------------------------------------------------- 请求模型
+
+
+class PowerConfigUpdate(BaseModel):
+    """``PUT /api/power/config`` 的部分更新载荷（缺省字段保持原值）。"""
+
+    max_total_power_w: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    warn_ratio: float | None = Field(default=None, gt=0, le=1.0, allow_inf_nan=False)
+    high_power_threshold_w: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    max_concurrent_high_power: int | None = Field(default=None, ge=1, le=16)
+    stagger_interval_ms: int | None = Field(default=None, ge=0, le=60_000)
+    unattended_cutoff_minutes: int | None = Field(default=None, ge=0, le=240)
+    circuit_limits: dict[str, float] | None = None
+
+
+class ScenePayload(BaseModel):
+    """``POST|PUT /api/scenes`` 的扁平场景载荷（后端打包进 ``config_json``）。"""
+
+    scene_id: str | None = Field(default=None, description="新增时缺省自动生成")
+    name: str = Field(min_length=1, max_length=64)
+    use_dynamic_thermal: bool = False
+    auto_stagger_high_power: bool = False
+    is_sleep_mode: bool = False
+    actions: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
+
+
+class AdaptiveConfigUpdate(BaseModel):
+    enabled: bool | None = None
+    rules: dict[str, Any] | None = None
+
+
+class OverrideReleasePayload(BaseModel):
+    room_id: str = Field(min_length=1)
+
+
+class AdaptiveApplyPayload(BaseModel):
+    """``POST /api/adaptive/apply``：按房间预演或真实下发 E1 自适应动作。"""
+
+    room_ids: list[str] | None = Field(default=None, description="缺省为全部上报房间")
+    dry_run: bool = Field(default=False, description="true 时只返回建议动作，不下发指令")
+
+
+# --------------------------------------------------------------------------- 用电安全 M9
+
+
+@router.get("/power/summary", response_model=ApiResponse[dict[str, Any]], summary="全屋与分回路实时负荷")
+async def power_summary(
+    request: Request,
+    device_repo: DeviceStateRepository = Depends(get_device_repo),
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+) -> ApiResponse[dict[str, Any]]:
+    devices = device_repo.list_devices()
+    config = _to_power_config(rule_repo.get_power_safety_config())
+    summary = _get_guard(request).summarize_load(devices, config)
+    return ApiResponse(data=summary.model_dump())
+
+
+@router.get("/power/config", response_model=ApiResponse[dict[str, Any]], summary="读取用电安全阈值")
+async def power_config(rule_repo: RuleConfigRepository = Depends(get_rule_repo)) -> ApiResponse[dict[str, Any]]:
+    return ApiResponse(data=rule_repo.get_power_safety_config())
+
+
+@router.put("/power/config", response_model=ApiResponse[dict[str, Any]], summary="在线修改用电安全阈值")
+async def update_power_config(
+    payload: PowerConfigUpdate,
+    request: Request,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+) -> ApiResponse[dict[str, Any]]:
+    patch = payload.model_dump(exclude_none=True)
+    if not patch:
+        return ApiResponse(code=4001, message="没有需要更新的字段", data=None)
+    updated = rule_repo.update_power_safety_config(patch)
+    logger.info("用电安全阈值已更新: %s", {k: patch[k] for k in patch})
+    ws_manager = _get_ws_manager(request)
+    if ws_manager is not None:
+        await ws_manager.broadcast("power_config_changed", {"changed": patch, "config": updated})
+    return ApiResponse(data=updated)
+
+
+# --------------------------------------------------------------------------- 场景 M8.2
+
+
+@router.get("/scenes", response_model=ApiResponse[list[dict[str, Any]]], summary="场景列表")
+async def list_scenes(rule_repo: RuleConfigRepository = Depends(get_rule_repo)) -> ApiResponse[list[dict[str, Any]]]:
+    return ApiResponse(data=rule_repo.list_scenes())
+
+
+@router.post("/scenes", response_model=ApiResponse[dict[str, Any]], summary="新增场景")
+async def create_scene(
+    payload: ScenePayload,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+) -> ApiResponse[dict[str, Any]]:
+    scene_id = (payload.scene_id or "").strip() or f"scene-custom-{uuid.uuid4().hex[:8]}"
+    if rule_repo.list_scenes() and any(s["scene_id"] == scene_id for s in rule_repo.list_scenes()):
+        return ApiResponse(code=4009, message=f"场景已存在: {scene_id}", data=None)
+    created = rule_repo.upsert_scene({**payload.model_dump(), "scene_id": scene_id})
+    return ApiResponse(data=created)
+
+
+@router.put("/scenes/{scene_id}", response_model=ApiResponse[dict[str, Any]], summary="修改场景（部分合并）")
+async def update_scene(
+    scene_id: str,
+    payload: ScenePayload,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+) -> ApiResponse[dict[str, Any]]:
+    scenes = rule_repo.list_scenes()
+    existing = next((s for s in scenes if s["scene_id"] == scene_id), None)
+    if existing is None:
+        return ApiResponse(code=4040, message=f"场景不存在: {scene_id}", data=None)
+    merged_config = dict(existing.get("config") or {})
+    patch = payload.model_dump(exclude={"scene_id"}, exclude_none=True)
+    merged_config.update(patch)
+    updated = rule_repo.upsert_scene(
+        {"scene_id": scene_id, "name": payload.name, "config": merged_config}
+    )
+    return ApiResponse(data=updated)
+
+
+@router.delete("/scenes/{scene_id}", response_model=ApiResponse[dict[str, Any]], summary="删除场景")
+async def delete_scene(
+    scene_id: str,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+    force: bool = Query(default=False, description="内置场景需显式 force=true 才允许删除"),
+) -> ApiResponse[dict[str, Any]]:
+    if scene_id in BUILTIN_SCENES and not force:
+        return ApiResponse(code=4001, message=f"{scene_id} 为内置演示场景，如需删除请加 ?force=true", data=None)
+    deleted = rule_repo.delete_scene(scene_id)
+    if not deleted:
+        return ApiResponse(code=4040, message=f"场景不存在: {scene_id}", data=None)
+    return ApiResponse(data={"scene_id": scene_id, "deleted": True})
+
+
+@router.post("/scenes/{scene_id}/trigger", response_model=ApiResponse[dict[str, Any]], summary="一键触发场景")
+async def trigger_scene(
+    scene_id: str,
+    request: Request,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+    device_repo: DeviceStateRepository = Depends(get_device_repo),
+) -> ApiResponse[dict[str, Any]]:
+    scene = next((s for s in rule_repo.list_scenes() if s["scene_id"] == scene_id), None)
+    if scene is None:
+        return ApiResponse(code=4040, message=f"场景不存在: {scene_id}", data=None)
+
+    dispatcher = _get_dispatcher(request)
+    if dispatcher is None:
+        return ApiResponse(code=5003, message="控制层未装配，无法下发场景指令", data=None)
+
+    devices = device_repo.list_devices()
+    devices_by_id = {str(d["device_id"]): d for d in devices}
+    env = device_repo.get_latest_env() or {}
+    if not env.get("rooms"):
+        logger.warning("触发场景 %s 时缺少环境数据，温控按默认夏季参数评估", scene_id)
+        env = {"season": "summer", "outdoor_temp": 30.0, "rooms": []}
+
+    adaptive_rules = (rule_repo.get_adaptive_config() or {}).get("rules") or {}
+    engine = SceneEngine(
+        dispatcher=dispatcher,
+        thermal_policy=DynamicThermalPolicy.from_rules(adaptive_rules),
+        power_guard=_get_guard(request),
+    )
+    result = await engine.trigger_scene(
+        scene_config={**scene.get("config", {}), "scene_id": scene_id, "name": scene.get("name", scene_id)},
+        env_snapshot=env,
+        devices_by_id=devices_by_id,
+        power_config=_to_power_config(rule_repo.get_power_safety_config()),
+    )
+
+    ws_manager = _get_ws_manager(request)
+    if ws_manager is not None:
+        await ws_manager.broadcast(
+            "scene_executed",
+            {
+                "sceneId": scene_id,
+                "sceneName": result["scene_name"],
+                "summary": result["summary"],
+                "actions": result["actions"],
+            },
+        )
+    return ApiResponse(data=result)
+
+
+# --------------------------------------------------------------------------- 环境与自适应 E1
+
+
+@router.get("/env/latest", response_model=ApiResponse[dict[str, Any]], summary="最新室内外环境")
+async def env_latest(device_repo: DeviceStateRepository = Depends(get_device_repo)) -> ApiResponse[dict[str, Any]]:
+    return ApiResponse(data=device_repo.get_latest_env() or {})
+
+
+@router.get("/adaptive/status", response_model=ApiResponse[dict[str, Any]], summary="E1 自适应状态")
+async def adaptive_status(
+    request: Request,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+    device_repo: DeviceStateRepository = Depends(get_device_repo),
+) -> ApiResponse[dict[str, Any]]:
+    config = rule_repo.get_adaptive_config() or {}
+    engine = _get_adaptive_engine(request)
+    overrides: dict[str, Any] = {}
+    for room, until in getattr(engine, "_manual_overrides", {}).items():
+        if engine.is_overridden(room):
+            overrides[room] = {"until": until.isoformat(), "reason": "手动接管让位窗口"}
+    return ApiResponse(
+        data={
+            "enabled": bool(config.get("enabled", True)),
+            "rules": config.get("rules", {}),
+            "priority": list(_CONFLICT_PRIORITY),
+            "override_minutes": getattr(engine, "override_minutes", 30),
+            "manual_overrides": overrides,
+            "env": device_repo.get_latest_env() or {},
+            "updated_at": config.get("updated_at"),
+        }
+    )
+
+
+@router.put("/adaptive/config", response_model=ApiResponse[dict[str, Any]], summary="在线修改 E1 阈值")
+async def update_adaptive_config(
+    payload: AdaptiveConfigUpdate,
+    request: Request,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+) -> ApiResponse[dict[str, Any]]:
+    patch = payload.model_dump(exclude_none=True)
+    if not patch:
+        return ApiResponse(code=4001, message="没有需要更新的字段", data=None)
+    updated = rule_repo.update_adaptive_config(patch)
+    ws_manager = _get_ws_manager(request)
+    if ws_manager is not None:
+        await ws_manager.broadcast("adaptive_config_changed", {"config": updated})
+    return ApiResponse(data=updated)
+
+
+@router.post("/adaptive/override/release", response_model=ApiResponse[dict[str, Any]], summary="释放手动接管")
+async def release_override(
+    payload: OverrideReleasePayload,
+    request: Request,
+) -> ApiResponse[dict[str, Any]]:
+    engine = _get_adaptive_engine(request)
+    engine.release_manual_override(payload.room_id)
+    ws_manager = _get_ws_manager(request)
+    if ws_manager is not None:
+        await ws_manager.broadcast("adaptive_override_changed", {"room_id": payload.room_id, "released": True})
+    return ApiResponse(data={"room_id": payload.room_id, "released": True})
+
+
+@router.post("/adaptive/apply", response_model=ApiResponse[dict[str, Any]], summary="执行 E1 自适应（可预演）")
+async def apply_adaptive(
+    payload: AdaptiveApplyPayload,
+    request: Request,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+    device_repo: DeviceStateRepository = Depends(get_device_repo),
+) -> ApiResponse[dict[str, Any]]:
+    """按房间调用 ``AdaptiveEngine.evaluate_room``：预演返回建议，否则经控制层下发。
+
+    说明：判定逻辑与阈值全部在策略层，本路由只做房间分组的 I/O 与响应包装。
+    """
+    from collections import defaultdict
+
+    from backend.models.schemas import DeviceCommandRequest
+    from backend.strategy.scene_engine import _as_capabilities
+
+    config = rule_repo.get_adaptive_config() or {}
+    if not bool(config.get("enabled", True)):
+        return ApiResponse(data={"enabled": False, "evaluated_rooms": 0, "actions": [], "dry_run": payload.dry_run})
+
+    env = device_repo.get_latest_env() or {}
+    devices = device_repo.list_devices()
+    by_room: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for dev in devices:
+        by_room[str(dev.get("room_id") or "")].append(dev)
+
+    engine = _get_adaptive_engine(request)
+    dispatcher = _get_dispatcher(request) if not payload.dry_run else None
+    if dispatcher is None and not payload.dry_run:
+        return ApiResponse(code=5003, message="控制层未装配，无法执行自适应动作", data=None)
+
+    results: list[dict[str, Any]] = []
+    evaluated = 0
+    for room_env in env.get("rooms", []):
+        room_id = str(room_env.get("room_id") or "")
+        if payload.room_ids and room_id not in payload.room_ids:
+            continue
+        evaluated += 1
+        for action in engine.evaluate_room(room_env, config, devices=by_room.get(room_id, [])):
+            item = {**action, "roomId": room_id}
+            if payload.dry_run or dispatcher is None:
+                item["status"] = "planned"
+                results.append(item)
+                continue
+            device = next((d for d in by_room[room_id] if d.get("device_id") == action["deviceId"]), None)
+            if device is None:
+                item.update(status="failed", error="设备不存在")
+                results.append(item)
+                continue
+            command = DeviceCommandRequest(
+                deviceId=action["deviceId"],
+                capability=action["capability"],
+                value=action["value"],
+                requestId=f"adaptive-{room_id}-{uuid.uuid4().hex[:8]}",
+            )
+            result = await dispatcher.dispatch(
+                command,
+                _as_capabilities(device.get("capabilities")),
+                source="adaptive",
+                room_id=room_id,
+            )
+            item.update(status=result.status, retries=result.retries, error=result.error)
+            results.append(item)
+
+    summary = {
+        "total": len(results),
+        "success": sum(1 for r in results if r.get("status") == "success"),
+        "planned": sum(1 for r in results if r.get("status") == "planned"),
+        "failed": sum(1 for r in results if r.get("status") == "failed"),
+    }
+    return ApiResponse(
+        data={
+            "enabled": True,
+            "dry_run": payload.dry_run,
+            "evaluated_rooms": evaluated,
+            "actions": results,
+            "summary": summary,
+        }
+    )

@@ -11,7 +11,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from backend.models.schemas import CircuitLoad, PowerCheckResult, PowerLoadSummary, PowerSafetyConfig
@@ -203,3 +206,128 @@ class PowerSafetyGuard:
                 high_power_index += 1
             planned.append(item)
         return planned
+
+
+# ---------------------------------------------------------------------------
+# M9 扩展：高危操作意图识别与二次确认令牌（评审 R06 整改，2026-12-14）
+# ---------------------------------------------------------------------------
+
+_DANGEROUS_KEYWORDS: tuple[str, ...] = (
+    "全屋",
+    "所有设备",
+    "全部设备",
+    "全部关闭",
+    "一键关闭",
+    "关闭全部",
+    "关掉全部",
+    "总断电",
+    "总闸断电",
+    "断掉总闸",
+    "离家断电",
+)
+_DANGEROUS_ACTIONS: frozenset[str] = frozenset(
+    {"power_off_all", "master_off", "whole_home_off", "shutdown_all", "cut_power"}
+)
+_ALL_SCOPE: frozenset[str] = frozenset({"all", "whole_home", "global", "house"})
+_OFF_ACTIONS: frozenset[str] = frozenset({"off", "power_off", "turn_off", "disable"})
+_BULK_TARGET_THRESHOLD = 3
+
+
+@dataclass(frozen=True)
+class ConfirmTokenRecord:
+    user_id: str
+    intent_digest: str
+    expires_at: datetime
+
+
+class HighRiskCommandGuard:
+    """高危操作（全屋/批量关闭、总断电）意图识别 + 绑定用户与有效期的二次确认令牌。
+
+    - ``is_dangerous(raw_text, parsed_quad)`` 同时检查原始文本关键词与结构化语义，
+      避免「把家里电器都关了吧」这类委婉表达被漏判；
+    - ``create_confirm_token(user_id, intent=...)`` 生成一次性令牌，默认 120 s TTL；
+    - ``consume_confirm_token(token, user_id, intent=...)`` 校验归属 / 有效期 / 意图匹配，
+      消费即失效，并顺带清理过期条目，防止令牌表随运行时间无界增长。
+    """
+
+    def __init__(self, ttl_seconds: int = 120) -> None:
+        if ttl_seconds <= 0:
+            raise ValueError("ttl_seconds 必须为正数")
+        self.ttl_seconds = ttl_seconds
+        self._pending_tokens: dict[str, ConfirmTokenRecord] = {}
+
+    @staticmethod
+    def _digest(intent: str) -> str:
+        return hashlib.sha256((intent or "").strip().encode("utf-8")).hexdigest()[:16]
+
+    # ---- 意图识别 -------------------------------------------------------
+    def is_dangerous(self, raw_text: str = "", parsed_quad: dict[str, Any] | None = None) -> tuple[bool, str]:
+        """返回 ``(是否高危, 判定依据)``；安全操作返回 ``(False, "")``。"""
+        text = (raw_text or "").strip()
+        for keyword in _DANGEROUS_KEYWORDS:
+            if keyword in text:
+                return True, f"命中高危关键词「{keyword}」"
+
+        quad = parsed_quad or {}
+        action = str(quad.get("action") or quad.get("intent") or "").strip().lower()
+        scope = str(quad.get("scope") or quad.get("target_scope") or "").strip().lower()
+
+        if action in _DANGEROUS_ACTIONS:
+            return True, f"语义解析为高危动作 action={action}"
+        if scope in _ALL_SCOPE and action in _OFF_ACTIONS:
+            return True, f"语义解析为全屋关闭（scope={scope}, action={action}）"
+
+        targets = quad.get("targets") or quad.get("device_ids") or []
+        if isinstance(targets, list) and len(targets) >= _BULK_TARGET_THRESHOLD and action in _OFF_ACTIONS:
+            return True, f"语义解析为批量关闭 {len(targets)} 台设备"
+        return False, ""
+
+    # ---- 确认令牌 -------------------------------------------------------
+    def _purge_expired(self, now: datetime) -> None:
+        expired = [token for token, record in self._pending_tokens.items() if record.expires_at <= now]
+        for token in expired:
+            self._pending_tokens.pop(token, None)
+
+    def create_confirm_token(
+        self,
+        user_id: str,
+        *,
+        intent: str = "",
+        now: datetime | None = None,
+    ) -> str:
+        now_ts = now or datetime.now(timezone.utc)
+        self._purge_expired(now_ts)
+        token = secrets.token_urlsafe(16)
+        self._pending_tokens[token] = ConfirmTokenRecord(
+            user_id=str(user_id),
+            intent_digest=self._digest(intent),
+            expires_at=now_ts + timedelta(seconds=self.ttl_seconds),
+        )
+        return token
+
+    def consume_confirm_token(
+        self,
+        token: str,
+        user_id: str,
+        *,
+        intent: str = "",
+        now: datetime | None = None,
+    ) -> tuple[bool, str]:
+        now_ts = now or datetime.now(timezone.utc)
+        self._purge_expired(now_ts)
+        record = self._pending_tokens.get(token)
+        if record is None:
+            return False, "确认令牌无效或已被使用"
+        if record.user_id != str(user_id):
+            return False, "确认令牌不属于当前用户，拒绝越权确认"
+        if now_ts >= record.expires_at:
+            self._pending_tokens.pop(token, None)
+            return False, "确认令牌已过期，请重新发起操作"
+        if intent and record.intent_digest != self._digest(intent):
+            return False, "确认令牌与当前操作意图不匹配"
+        self._pending_tokens.pop(token, None)
+        return True, "ok"
+
+    def pending_count(self) -> int:
+        """当前未消费的令牌数量（供观测，确认过期条目已被清理）。"""
+        return len(self._pending_tokens)

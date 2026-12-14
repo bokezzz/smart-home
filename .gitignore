@@ -40,3 +40,9 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+.smoke/
+probe_plain.txt
+pip-unpack-*/
+pip-*/
+pytest-of-arc/
+.tmp/
