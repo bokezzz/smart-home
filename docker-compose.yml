@@ -1,2 +1,65 @@
-# Docker Compose 编排配置占位（待后端与数据库确定后补充）
-services: {}
+# Smart Home 容器编排（归属：组员 1）
+# 一键启动：后端(8000, 单 worker) + 独立模拟器(8001) + 前端(5173)
+#   docker compose up --build
+#   SEED_MODE=empty docker compose up --build   # 空白环境
+#
+# 说明：
+# - SQLite 数据落在命名卷 smart_home_data，容器重启不丢数据；
+# - 所有敏感配置从宿主机 .env（参考 .env.example）注入，不写死在镜像中；
+# - 显式 --workers 1：设备级锁、WS 连接与手动接管窗口均为进程内状态，禁止多 worker。
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite:////data/smart_home.db
+      AUTO_SEED: "true"
+      SEED_MODE: ${SEED_MODE:-demo}
+      DEVICE_ADAPTER: http_simulator
+      SIMULATOR_BASE_URL: http://simulator:8001
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-change-in-env}
+      AUTH_ENABLED: "true"
+      AUTH_TOKEN_TTL_MINUTES: "480"
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+      COMMAND_TIMEOUT_SECONDS: "3.0"
+      COMMAND_MAX_RETRIES: "1"
+      COMMAND_LOCK_WAIT_SECONDS: "1.0"
+      MANUAL_OVERRIDE_MINUTES: "30"
+    volumes:
+      - smart_home_data:/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      - simulator
+
+  simulator:
+    build:
+      context: .
+      dockerfile: docker/simulator.Dockerfile
+    restart: unless-stopped
+    environment:
+      BACKEND_BASE_URL: http://backend:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+      SIM_REPORT_INTERVAL_SECONDS: "5"
+      SIM_REPORT_ENABLED: "1"
+    ports:
+      - "8001:8001"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    restart: unless-stopped
+    environment:
+      VITE_API_TARGET: http://backend:8000
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  smart_home_data:
