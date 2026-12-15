@@ -34,20 +34,24 @@ export function AdaptivePanel({ envData, adaptiveStatus, onReleaseOverride }) {
 
       {overrideEntries.length > 0 && (
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          {overrideEntries.map(([roomId, until]) => (
-            <div
-              key={roomId}
-              className="param-item"
-              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}
-            >
-              <span>
-                {roomId} 手动接管至 <strong className="tabular">{String(until).slice(11, 16)}</strong>
-              </span>
-              <button className="pill-btn" onClick={() => onReleaseOverride?.(roomId)}>
-                恢复自动
-              </button>
-            </div>
-          ))}
+          {overrideEntries.map(([roomId, info]) => {
+            const untilRaw = typeof info === "object" && info !== null ? info.until : info;
+            const untilText = untilRaw ? String(untilRaw).slice(11, 16) : "--:--";
+            return (
+              <div
+                key={roomId}
+                className="param-item"
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}
+              >
+                <span>
+                  {roomId} 手动接管至 <strong className="tabular">{untilText}</strong>
+                </span>
+                <button className="pill-btn" onClick={() => onReleaseOverride?.(roomId)}>
+                  恢复自动
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

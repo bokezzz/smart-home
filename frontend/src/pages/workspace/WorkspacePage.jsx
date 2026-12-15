@@ -16,14 +16,9 @@ import { useFloorplanEditor } from "../../hooks/useFloorplanEditor.js";
 import { LoginModal } from "../login/LoginModal.jsx";
 import { SceneAndPowerModal } from "../scene-editor/SceneAndPowerModal.jsx";
 
-const DEFAULT_QUICK_SCENES = [
-  { scene_id: "scene-home", name: "回家模式" },
-  { scene_id: "scene-away", name: "离家模式" },
-  { scene_id: "scene-sleep", name: "睡眠模式" },
-];
-
 export function WorkspacePage() {
   const view3dRef = useRef(null);
+  const hadWsDisconnectRef = useRef(false);
 
   const [devices, setDevices] = useState([]);
   const [types, setTypes] = useState([]);
@@ -38,6 +33,7 @@ export function WorkspacePage() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [sceneModalOpen, setSceneModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
+  const [authVersion, setAuthVersion] = useState(0);
   const [envData, setEnvData] = useState(null);
   const [adaptiveStatus, setAdaptiveStatus] = useState(null);
 
@@ -47,6 +43,19 @@ export function WorkspacePage() {
   const showToast = useCallback((msg) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
+  }, []);
+
+  const refreshPowerSummary = useCallback(() => {
+    apiClient.getPowerSummary().then((r) => r.code === 0 && setPowerSummary(r.data)).catch(() => {});
+  }, []);
+
+  const refreshDevicesAndPower = useCallback(() => {
+    apiClient.listDevices().then((r) => r.code === 0 && setDevices(r.data || [])).catch(() => {});
+    apiClient.getPowerSummary().then((r) => r.code === 0 && setPowerSummary(r.data)).catch(() => {});
+  }, []);
+
+  const refreshAdaptiveStatus = useCallback(() => {
+    apiClient.getAdaptiveStatus().then((r) => r.code === 0 && setAdaptiveStatus(r.data)).catch(() => {});
   }, []);
 
   const loadAuxData = useCallback(() => {
@@ -71,36 +80,85 @@ export function WorkspacePage() {
   }, [reloadFloorplan, loadAuxData]);
 
   useEffect(() => {
-    loadAll();
-    if (localStorage.getItem("smarthome.token")) {
+    const onUnauth = () => {
+      setCurrentUser(null);
+      setLoginOpen(true);
+    };
+    window.addEventListener("smarthome:unauthorized", onUnauth);
+    return () => window.removeEventListener("smarthome:unauthorized", onUnauth);
+  }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem("smarthome.token");
+    if (token) {
       apiClient
         .getMe()
         .then((r) => {
-          if (r.code === 0 && r.data) setCurrentUser(r.data);
+          if (r.code === 0 && r.data) {
+            setCurrentUser(r.data);
+            loadAll();
+          } else {
+            localStorage.removeItem("smarthome.token");
+            setCurrentUser(null);
+            setLoginOpen(true);
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          setLoginOpen(true);
+        });
+    } else {
+      loadAll();
     }
+
     const disconnect = connectStateWebSocket(
       (msg) => {
-        if (
-          msg.event === "device_state_updated" ||
-          msg.event === "env_updated" ||
-          msg.event === "scene_executed" ||
-          msg.event === "adaptive_override_changed"
-        ) {
-          loadAll();
+        if (msg.event === "device_state_updated") {
+          const p = msg.payload || {};
+          const devId = p.deviceId || p.device_id;
+          if (devId) {
+            setDevices((prev) =>
+              prev.map((d) =>
+                (d.device_id || d.deviceId) === devId
+                  ? {
+                      ...d,
+                      online: p.online ?? d.online,
+                      current_power_w: p.current_power_w ?? d.current_power_w,
+                      state: p.state ? { ...(d.state || {}), ...p.state } : d.state,
+                      updated_at: p.updated_at || d.updated_at,
+                    }
+                  : d
+              )
+            );
+          }
+          refreshPowerSummary();
+        } else if (msg.event === "env_updated") {
+          if (msg.payload) setEnvData(msg.payload);
+        } else if (msg.event === "scene_executed") {
+          refreshDevicesAndPower();
+        } else if (msg.event === "power_config_changed") {
+          refreshPowerSummary();
+        } else if (msg.event === "adaptive_config_changed" || msg.event === "adaptive_override_changed") {
+          refreshAdaptiveStatus();
         } else if (msg.event === "power_overload_alert") {
           setPowerAlert(msg.payload?.reason || "检测到用电过载风险，操作已拦截");
           setDrawerOpen(true);
         } else if (msg.event === "device_offline_alert") {
           showToast(`设备 ${msg.payload?.deviceId} 已离线`);
-          loadAll();
+          refreshDevicesAndPower();
         }
       },
-      setWsStatus
+      (status) => {
+        setWsStatus(status);
+        if (status === "disconnected") {
+          hadWsDisconnectRef.current = true;
+        } else if (status === "connected" && hadWsDisconnectRef.current) {
+          hadWsDisconnectRef.current = false;
+          loadAll();
+        }
+      }
     );
     return disconnect;
-  }, [loadAll, showToast]);
+  }, [authVersion, loadAll, refreshAdaptiveStatus, refreshDevicesAndPower, refreshPowerSummary, showToast]);
 
   const effectiveTypes = useMemo(
     () => (types.length > 0 ? types : FALLBACK_FURNITURE_TYPES),
@@ -136,14 +194,17 @@ export function WorkspacePage() {
         } else {
           showToast("指令执行成功");
         }
-        loadAll();
-      } catch {
-        showToast("后端控制接口 /api/devices/{id}/commands 待组员联调接入");
+        refreshDevicesAndPower();
+        refreshAdaptiveStatus();
+      } catch (err) {
+        if (err?.status !== 401) {
+          showToast(err?.message || "控制指令下发失败，请检查设备与后端连接");
+        }
       } finally {
         setBusyCap(null);
       }
     },
-    [loadAll, showToast]
+    [refreshAdaptiveStatus, refreshDevicesAndPower, showToast]
   );
 
   const handleQuickTriggerScene = useCallback(
@@ -155,18 +216,17 @@ export function WorkspacePage() {
             title: `${res.data.scene_name || scene.name} · 动态温控与错峰依据`,
             text: res.data.reasoning || "已按当前季节、温湿度与分回路功率上限自动编排并错峰下发动作。",
           });
-          loadAll();
+          refreshDevicesAndPower();
         } else {
           showToast(res.message || "场景触发失败");
         }
-      } catch {
-        setSceneReasonCard({
-          title: `${scene.name} · 待后端策略接口联调`,
-          text: "后端 POST /api/scenes/{id}/trigger 接入后，此处将实时展示四季动态温控（1℃ 滞回）与大功率电器自动错峰延时依据。",
-        });
+      } catch (err) {
+        if (err?.status !== 401) {
+          showToast(err?.message || "场景触发请求失败，请检查后端连接");
+        }
       }
     },
-    [loadAll, showToast]
+    [refreshDevicesAndPower, showToast]
   );
 
   const handleLocateIn3D = useCallback((item) => {
@@ -179,7 +239,7 @@ export function WorkspacePage() {
   }, []);
 
   const smartItems = (floorplan?.furniture || []).filter((f) => f.device_id);
-  const dockScenes = scenes.length > 0 ? scenes.slice(0, 3) : DEFAULT_QUICK_SCENES;
+  const dockScenes = scenes.slice(0, 3);
 
   return (
     <div className="sh-viewport">
@@ -275,7 +335,10 @@ export function WorkspacePage() {
             onSendCommand={handleSendCommand}
           />
 
-          <DeviceHistoryChart deviceId={selectedItem?.device_id || null} />
+          <DeviceHistoryChart
+            deviceId={selectedItem?.device_id || null}
+            refreshKey={selectedItem?.device_id ? devicesById[selectedItem.device_id]?.updated_at : null}
+          />
 
           <AdaptivePanel
             envData={envData}
@@ -284,9 +347,11 @@ export function WorkspacePage() {
               try {
                 await apiClient.releaseAdaptiveOverride(roomId);
                 showToast(`已恢复 ${roomId} 自动策略`);
-                loadAll();
-              } catch {
-                showToast("后端 /api/adaptive/override/release 待组员联调接入");
+                refreshAdaptiveStatus();
+              } catch (err) {
+                if (err?.status !== 401) {
+                  showToast(err?.message || "恢复自动策略失败，请重试");
+                }
               }
             }}
           />
@@ -327,6 +392,7 @@ export function WorkspacePage() {
       <SceneAndPowerModal
         open={sceneModalOpen}
         smartItems={smartItems}
+        typesById={typesById}
         onClose={() => setSceneModalOpen(false)}
         onRefresh={loadAll}
         showToast={showToast}
@@ -347,7 +413,10 @@ export function WorkspacePage() {
       <LoginModal
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
-        onSuccess={setCurrentUser}
+        onSuccess={(user) => {
+          setCurrentUser(user);
+          setAuthVersion((v) => v + 1);
+        }}
         showToast={showToast}
       />
 

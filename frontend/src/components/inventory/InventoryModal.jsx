@@ -91,7 +91,7 @@ export function InventoryModal({
       });
       if (res.code === 0) {
         setNewName("");
-        showToast?.("新增物品成功");
+        showToast?.(res.data?.sync_warning || "新增物品成功");
         await loadList();
         onChanged?.();
       } else {

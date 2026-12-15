@@ -33,9 +33,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
+from backend.api.auth_routes import verify_request_token
 from backend.control.dispatcher import CommandDispatcher
+from backend.control.execution_service import DeviceExecutionService
 from backend.control.ws_manager import WSManager
-from backend.models.schemas import ApiResponse, PowerSafetyConfig
+from backend.models.schemas import ApiResponse, DeviceCommandRequest, PowerSafetyConfig
 from backend.storage.device_repo import DeviceStateRepository, RuleConfigRepository
 from backend.storage.device_repo_sqlite import SQLiteDeviceStateRepository, SQLiteRuleConfigRepository
 from backend.strategy.adaptive_engine import AdaptiveEngine
@@ -45,7 +47,7 @@ from backend.strategy.thermal_policy import DynamicThermalPolicy
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api", tags=["strategy"])
+router = APIRouter(prefix="/api", tags=["strategy"], dependencies=[Depends(verify_request_token)])
 
 BUILTIN_SCENES = frozenset({"scene-home", "scene-away", "scene-sleep"})
 _CONFLICT_PRIORITY = ("power_safety", "manual_override", "comfort", "energy_saving")
@@ -80,7 +82,14 @@ def get_rule_repo(request: Request) -> RuleConfigRepository:
 
 
 def _get_guard(request: Request) -> PowerSafetyGuard:
-    return getattr(request.app.state, "power_safety_guard", None) or PowerSafetyGuard()
+    guard = getattr(request.app.state, "power_safety_guard", None)
+    if guard is not None:
+        return guard
+    cached = getattr(request.app.state, "_fallback_power_safety_guard", None)
+    if cached is None:
+        cached = PowerSafetyGuard()
+        request.app.state._fallback_power_safety_guard = cached
+    return cached
 
 
 def _get_dispatcher(request: Request) -> CommandDispatcher | None:
@@ -92,7 +101,31 @@ def _get_ws_manager(request: Request) -> WSManager | None:
 
 
 def _get_adaptive_engine(request: Request) -> AdaptiveEngine:
-    return getattr(request.app.state, "adaptive_engine", None) or AdaptiveEngine()
+    engine = getattr(request.app.state, "adaptive_engine", None)
+    if engine is not None:
+        return engine
+    cached = getattr(request.app.state, "_fallback_adaptive_engine", None)
+    if cached is None:
+        cached = AdaptiveEngine()
+        request.app.state._fallback_adaptive_engine = cached
+    return cached
+
+
+def get_execution_service(request: Request) -> DeviceExecutionService | None:
+    svc = getattr(request.app.state, "execution_service", None)
+    if svc is not None:
+        return svc
+    dispatcher = _get_dispatcher(request)
+    if dispatcher is None:
+        return None
+    svc = DeviceExecutionService(
+        dispatcher=dispatcher,
+        power_guard=_get_guard(request),
+        adaptive_engine=_get_adaptive_engine(request),
+        ws_manager=_get_ws_manager(request),
+    )
+    request.app.state.execution_service = svc
+    return svc
 
 
 def _to_power_config(raw: dict[str, Any]) -> PowerSafetyConfig:
@@ -123,6 +156,7 @@ class ScenePayload(BaseModel):
     use_dynamic_thermal: bool = False
     auto_stagger_high_power: bool = False
     is_sleep_mode: bool = False
+    condition: dict[str, Any] | None = None
     actions: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
 
 
@@ -254,6 +288,13 @@ async def trigger_scene(
         logger.warning("触发场景 %s 时缺少环境数据，温控按默认夏季参数评估", scene_id)
         env = {"season": "summer", "outdoor_temp": 30.0, "rooms": []}
 
+    ws_manager = _get_ws_manager(request)
+    exec_svc = get_execution_service(request)
+
+    async def _exec_scene_cmd(cmd: DeviceCommandRequest, sim_now: Any) -> dict[str, Any]:
+        assert exec_svc is not None
+        return await exec_svc.execute(cmd, device_repo, rule_repo, source="scene", now=sim_now)
+
     adaptive_rules = (rule_repo.get_adaptive_config() or {}).get("rules") or {}
     engine = SceneEngine(
         dispatcher=dispatcher,
@@ -265,9 +306,9 @@ async def trigger_scene(
         env_snapshot=env,
         devices_by_id=devices_by_id,
         power_config=_to_power_config(rule_repo.get_power_safety_config()),
+        execute_fn=_exec_scene_cmd if exec_svc is not None else None,
     )
 
-    ws_manager = _get_ws_manager(request)
     if ws_manager is not None:
         await ws_manager.broadcast(
             "scene_executed",
@@ -297,10 +338,7 @@ async def adaptive_status(
 ) -> ApiResponse[dict[str, Any]]:
     config = rule_repo.get_adaptive_config() or {}
     engine = _get_adaptive_engine(request)
-    overrides: dict[str, Any] = {}
-    for room, until in getattr(engine, "_manual_overrides", {}).items():
-        if engine.is_overridden(room):
-            overrides[room] = {"until": until.isoformat(), "reason": "手动接管让位窗口"}
+    overrides = engine.get_active_overrides()
     return ApiResponse(
         data={
             "enabled": bool(config.get("enabled", True)),
@@ -343,25 +381,21 @@ async def release_override(
     return ApiResponse(data={"room_id": payload.room_id, "released": True})
 
 
-@router.post("/adaptive/apply", response_model=ApiResponse[dict[str, Any]], summary="执行 E1 自适应（可预演）")
-async def apply_adaptive(
-    payload: AdaptiveApplyPayload,
-    request: Request,
-    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
-    device_repo: DeviceStateRepository = Depends(get_device_repo),
-) -> ApiResponse[dict[str, Any]]:
-    """按房间调用 ``AdaptiveEngine.evaluate_room``：预演返回建议，否则经控制层下发。
-
-    说明：判定逻辑与阈值全部在策略层，本路由只做房间分组的 I/O 与响应包装。
-    """
+async def run_adaptive_for_rooms(
+    *,
+    engine: AdaptiveEngine,
+    exec_svc: DeviceExecutionService | None,
+    device_repo: DeviceStateRepository,
+    rule_repo: RuleConfigRepository,
+    room_ids: list[str] | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """公共 E1 评估与执行入口：供 POST /api/adaptive/apply 与内部环境上报自动触发共用。"""
     from collections import defaultdict
-
-    from backend.models.schemas import DeviceCommandRequest
-    from backend.strategy.scene_engine import _as_capabilities
 
     config = rule_repo.get_adaptive_config() or {}
     if not bool(config.get("enabled", True)):
-        return ApiResponse(data={"enabled": False, "evaluated_rooms": 0, "actions": [], "dry_run": payload.dry_run})
+        return {"enabled": False, "evaluated_rooms": 0, "actions": [], "dry_run": dry_run}
 
     env = device_repo.get_latest_env() or {}
     devices = device_repo.list_devices()
@@ -369,27 +403,17 @@ async def apply_adaptive(
     for dev in devices:
         by_room[str(dev.get("room_id") or "")].append(dev)
 
-    engine = _get_adaptive_engine(request)
-    dispatcher = _get_dispatcher(request) if not payload.dry_run else None
-    if dispatcher is None and not payload.dry_run:
-        return ApiResponse(code=5003, message="控制层未装配，无法执行自适应动作", data=None)
-
     results: list[dict[str, Any]] = []
     evaluated = 0
     for room_env in env.get("rooms", []):
         room_id = str(room_env.get("room_id") or "")
-        if payload.room_ids and room_id not in payload.room_ids:
+        if room_ids and room_id not in room_ids:
             continue
         evaluated += 1
         for action in engine.evaluate_room(room_env, config, devices=by_room.get(room_id, [])):
             item = {**action, "roomId": room_id}
-            if payload.dry_run or dispatcher is None:
+            if dry_run or exec_svc is None:
                 item["status"] = "planned"
-                results.append(item)
-                continue
-            device = next((d for d in by_room[room_id] if d.get("device_id") == action["deviceId"]), None)
-            if device is None:
-                item.update(status="failed", error="设备不存在")
                 results.append(item)
                 continue
             command = DeviceCommandRequest(
@@ -398,27 +422,48 @@ async def apply_adaptive(
                 value=action["value"],
                 requestId=f"adaptive-{room_id}-{uuid.uuid4().hex[:8]}",
             )
-            result = await dispatcher.dispatch(
-                command,
-                _as_capabilities(device.get("capabilities")),
-                source="adaptive",
-                room_id=room_id,
+            outcome = await exec_svc.execute(command, device_repo, rule_repo, source="adaptive")
+            item.update(
+                status=outcome.get("status", "failed"),
+                retries=outcome.get("retries", 0),
+                error=outcome.get("error"),
+                suggested_delay_ms=outcome.get("suggested_delay_ms"),
             )
-            item.update(status=result.status, retries=result.retries, error=result.error)
             results.append(item)
 
     summary = {
         "total": len(results),
         "success": sum(1 for r in results if r.get("status") == "success"),
         "planned": sum(1 for r in results if r.get("status") == "planned"),
-        "failed": sum(1 for r in results if r.get("status") == "failed"),
+        "failed": sum(1 for r in results if r.get("status") in {"failed", "power_blocked", "offline", "timeout"}),
     }
-    return ApiResponse(
-        data={
-            "enabled": True,
-            "dry_run": payload.dry_run,
-            "evaluated_rooms": evaluated,
-            "actions": results,
-            "summary": summary,
-        }
+    return {
+        "enabled": True,
+        "dry_run": dry_run,
+        "evaluated_rooms": evaluated,
+        "actions": results,
+        "summary": summary,
+    }
+
+
+@router.post("/adaptive/apply", response_model=ApiResponse[dict[str, Any]], summary="执行 E1 自适应（可预演）")
+async def apply_adaptive(
+    payload: AdaptiveApplyPayload,
+    request: Request,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+    device_repo: DeviceStateRepository = Depends(get_device_repo),
+) -> ApiResponse[dict[str, Any]]:
+    """按房间调用 ``AdaptiveEngine.evaluate_room``：预演返回建议，否则经统一执行协调器下发。"""
+    exec_svc = get_execution_service(request) if not payload.dry_run else None
+    if exec_svc is None and not payload.dry_run:
+        return ApiResponse(code=5003, message="控制层未装配，无法执行自适应动作", data=None)
+
+    data = await run_adaptive_for_rooms(
+        engine=_get_adaptive_engine(request),
+        exec_svc=exec_svc,
+        device_repo=device_repo,
+        rule_repo=rule_repo,
+        room_ids=payload.room_ids,
+        dry_run=payload.dry_run,
     )
+    return ApiResponse(data=data)

@@ -38,8 +38,13 @@ def test_seed_demo_and_empty_sql_load_cleanly() -> None:
 def test_space_and_furniture_full_lifecycle(monkeypatch: Any) -> None:
     monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
     with TestClient(app) as client:
-        # 灌入演示数据
+        # 灌入演示数据并按契约登录携带 Bearer Token
         app.state.db_conn.executescript((SQL_DIR / "seed_demo.sql").read_text(encoding="utf-8"))
+        token = client.post(
+            "/api/auth/login",
+            json={"username": settings.default_home_username, "password": settings.default_home_password},
+        ).json()["data"]["token"]
+        client.headers.update({"Authorization": f"Bearer {token}"})
 
         # 1. 读取平面图，验证结构 + 房间 + 家具拼接
         fp_resp = client.get("/api/floorplan")

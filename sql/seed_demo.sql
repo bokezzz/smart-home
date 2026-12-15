@@ -2,7 +2,7 @@
 -- 默认登录账号：username = 'home'，password = 'home123'（演示环境 SHA-256 哈希）
 
 INSERT OR IGNORE INTO users (user_id, username, password_hash, display_name, created_at) VALUES
-('u-home', 'home', 'd29489578c775c487c0c146c31c908b9044e696d78323e4f96a7357b421f2e0f', '家庭主控账户', '2026-12-06T00:00:00+08:00');
+('u-home', 'home', 'c84a82376e398e6ae3a8099feaeca4a5f45b2c9a410872f3c548bfaf90047f99', '家庭主控账户', '2026-12-06T00:00:00+08:00');
 
 -- 1. 家具与智能设备类型库（三层配置驱动：类型 — 功率与能力元数据 — 状态）
 INSERT OR IGNORE INTO furniture_types (

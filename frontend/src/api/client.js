@@ -22,8 +22,19 @@ async function request(url, options = {}) {
       ...(options.headers || {}),
     },
   });
+  if (resp.status === 401) {
+    localStorage.removeItem("smarthome.token");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("smarthome:unauthorized"));
+    }
+    const err = new Error("登录状态已失效，请重新登录");
+    err.status = 401;
+    throw err;
+  }
   if (!resp.ok) {
-    throw new Error(`HTTP ${resp.status}`);
+    const err = new Error(`请求失败 (HTTP ${resp.status})`);
+    err.status = resp.status;
+    throw err;
   }
   const body = await resp.json();
   return body;
@@ -115,13 +126,15 @@ export const apiClient = {
 
 export function connectStateWebSocket(onEvent, onStatusChange) {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const wsUrl = `${proto}//${window.location.host}${API_ENDPOINTS.wsState}`;
   let ws = null;
   let closed = false;
   let retryDelay = 1000;
 
   function open() {
     if (closed) return;
+    const token = localStorage.getItem("smarthome.token");
+    const qs = token ? `?token=${encodeURIComponent(token)}` : "";
+    const wsUrl = `${proto}//${window.location.host}${API_ENDPOINTS.wsState}${qs}`;
     ws = new WebSocket(wsUrl);
     ws.onopen = () => {
       retryDelay = 1000;

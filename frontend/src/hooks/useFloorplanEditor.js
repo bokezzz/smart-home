@@ -17,14 +17,18 @@ export function useFloorplanEditor({ showToast, onAfterMutate }) {
         setFloorplan(fpRes.data);
         return fpRes.data;
       }
-    } catch {
-      showToast?.("无法连接后端 /api/floorplan，请先启动后端服务");
+      showToast?.(fpRes.message || "加载平面图失败");
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast?.(err?.message || "无法连接后端 /api/floorplan，请检查后端服务状态");
+      }
     }
     return null;
   }, [showToast]);
 
   /**
-   * 同步保存来自“空间布局”编辑器的变更差异：{ floorplanPayload, toCreate, toDeleteIds }
+   * 同步保存来自“空间布局”编辑器的变更差异：{ floorplanPayload, toCreate, toDeleteIds, toDeleteRoomIds }
+   * 打包为单次 PUT /api/floorplan 后端原子事务，任何一项失败整笔回滚并向编辑器抛错以保留未保存草稿。
    */
   const syncEditorChanges = useCallback(
     async (diffOrPayload) => {
@@ -32,33 +36,33 @@ export function useFloorplanEditor({ showToast, onAfterMutate }) {
       setSaving(true);
       try {
         const isDiff = "floorplanPayload" in diffOrPayload;
-        const fpPayload = isDiff ? diffOrPayload.floorplanPayload : diffOrPayload;
+        const fpPayload = isDiff ? { ...diffOrPayload.floorplanPayload } : { ...diffOrPayload };
         const toCreate = isDiff ? diffOrPayload.toCreate || [] : [];
         const toDeleteIds = isDiff ? diffOrPayload.toDeleteIds || [] : [];
+        const toDeleteRoomIds = isDiff ? diffOrPayload.toDeleteRoomIds || [] : [];
 
-        // 1. 先保存房间多边形、门窗与已有家具的新坐标/旋转角（确保新房间外键已落库）
+        if (toCreate.length > 0) fpPayload.create_furniture = toCreate;
+        if (toDeleteIds.length > 0) fpPayload.delete_furniture_ids = toDeleteIds;
+        if (toDeleteRoomIds.length > 0) fpPayload.delete_room_ids = toDeleteRoomIds;
+
         const res = await apiClient.saveFloorplan(fpPayload);
-
-        // 2. 删除在空间布局中被移除的家具及关联设备
-        for (const delId of toDeleteIds) {
-          await apiClient.deleteFurniture(delId).catch(() => {});
-        }
-
-        // 3. 创建在空间布局中新拖入的家具（若为灯具/灶具等智能设备，后端自动生成 devices 记录）
-        for (const item of toCreate) {
-          await apiClient.createFurniture(item).catch(() => {});
+        if (!res || res.code !== 0) {
+          const msg = res?.message || "空间布局保存失败（后端校验未通过）";
+          showToast?.(msg);
+          throw new Error(msg);
         }
 
         const latest = await reloadFloorplan();
         await onAfterMutate?.();
-        showToast?.("空间布局与家具已持久化保存");
-        return latest || res?.data || null;
-      } catch {
-        showToast?.("空间布局保存失败");
+        showToast?.(res.data?.sync_warning || "空间布局与家具已持久化保存");
+        return latest || res.data;
+      } catch (err) {
+        const msg = err?.message || "空间布局保存失败，请重试";
+        showToast?.(msg);
+        throw err;
       } finally {
         setSaving(false);
       }
-      return null;
     },
     [onAfterMutate, reloadFloorplan, showToast]
   );

@@ -53,6 +53,15 @@ class CommandDispatcher:
             for attempt in range(self.max_retries + 1):
                 try:
                     res = await self.gateway.execute_command(cmd)
+                    if res.get("accepted") is False:
+                        return DeviceCommandResult(
+                            requestId=cmd.requestId,
+                            deviceId=cmd.deviceId,
+                            status="failed",
+                            retries=attempt,
+                            state=res.get("state", {}),
+                            error=str(res.get("error") or "设备拒绝执行该指令"),
+                        )
                     manual_override_until: datetime | None = None
                     if source == "manual" and room_id and on_manual_control is not None:
                         manual_override_until = on_manual_control(room_id)

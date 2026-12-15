@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { apiClient } from "../../api/client.js";
 
-export function DeviceHistoryChart({ deviceId }) {
+export function DeviceHistoryChart({ deviceId, refreshKey = null }) {
   const [logs, setLogs] = useState([]);
   const [status, setStatus] = useState("idle");
 
@@ -33,11 +33,13 @@ export function DeviceHistoryChart({ deviceId }) {
     return () => {
       cancelled = true;
     };
-  }, [deviceId]);
+  }, [deviceId, refreshKey]);
 
   if (!deviceId) return null;
 
-  const points = [...logs].reverse();
+  // 后端 /state-logs 已按时间升序返回（旧 -> 新），折线图直接按升序从左向右绘制
+  const points = logs;
+  const recentLogs = [...logs].reverse().slice(0, 4);
   const maxW = Math.max(100, ...points.map((p) => Number(p.power_w ?? p.state?.power_w ?? 0)));
   const svgW = 300;
   const svgH = 92;
@@ -64,7 +66,7 @@ export function DeviceHistoryChart({ deviceId }) {
 
       {status === "unavailable" ? (
         <p className="brand-sub" style={{ marginTop: 6 }}>
-          等待后端 /api/devices/&#123;id&#125;/state-logs 接口就绪后自动绘制历史曲线。
+          历史功率记录加载失败，请检查登录状态或后端连接。
         </p>
       ) : points.length === 0 ? (
         <p className="brand-sub" style={{ marginTop: 6 }}>
@@ -102,7 +104,7 @@ export function DeviceHistoryChart({ deviceId }) {
           </svg>
 
           <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 4 }}>
-            {logs.slice(0, 4).map((l, idx) => (
+            {recentLogs.map((l, idx) => (
               <div
                 key={l.id || idx}
                 style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--glass-text-secondary)" }}

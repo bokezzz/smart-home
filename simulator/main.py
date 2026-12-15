@@ -125,6 +125,19 @@ app = FastAPI(title="Smart Home Device Simulator", version="2.0.0", lifespan=lif
 # --------------------------------------------------------------------------- 请求模型
 
 
+class DeviceSyncItem(BaseModel):
+    device_id: str = Field(min_length=1)
+    type_id: str = Field(min_length=1)
+    room_id: str | None = None
+    rated_power_w: float | None = Field(default=None, ge=0.0)
+    capabilities: list[dict[str, Any]] | dict[str, Any] | None = None
+    state: dict[str, Any] = Field(default_factory=dict)
+
+
+class DeviceSyncPayload(BaseModel):
+    devices: list[DeviceSyncItem] = Field(default_factory=list)
+
+
 class ExecutePayload(BaseModel):
     deviceId: str | None = None
     capability: str
@@ -208,6 +221,33 @@ async def list_devices() -> dict[str, Any]:
             for device_id in device_engine.device_ids()
         ]
     }
+
+
+@app.post("/sim/devices/sync")
+async def sync_devices(payload: DeviceSyncPayload) -> dict[str, Any]:
+    """幂等注册或同步动态新增/修改的智能设备及其能力元数据。"""
+    synced: list[str] = []
+    for item in payload.devices:
+        device_engine.register_device(
+            item.device_id,
+            item.rated_power_w,
+            item.state,
+            type_id=item.type_id,
+            capabilities=item.capabilities,
+            preserve_existing=True,
+        )
+        synced.append(item.device_id)
+    logger.info("模拟器已幂等同步 %d 台设备: %s", len(synced), synced)
+    return {"synced": synced, "count": len(synced)}
+
+
+@app.delete("/sim/devices/{device_id}")
+async def unregister_device(device_id: str) -> dict[str, Any]:
+    """幂等注销设备并清除其故障注入状态。"""
+    removed = device_engine.unregister_device(device_id)
+    fault_injector.set_fault(device_id, "none")
+    logger.info("模拟器注销设备 %s（原存在=%s）", device_id, removed)
+    return {"device_id": device_id, "removed": removed}
 
 
 @app.get("/sim/devices/{device_id}")

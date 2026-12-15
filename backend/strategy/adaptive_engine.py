@@ -102,6 +102,9 @@ class AdaptiveEngine:
         self._manual_overrides[room_id] = until
         return until
 
+    # 与控制层/路由层保持兼容的公开别名
+    record_manual_override = mark_manual_override
+
     def release_manual_override(self, room_id: str) -> None:
         self._manual_overrides.pop(room_id, None)
 
@@ -113,6 +116,20 @@ class AdaptiveEngine:
             self._manual_overrides.pop(room_id, None)
             return False
         return True
+
+    def get_active_overrides(self, now: datetime | None = None) -> dict[str, dict[str, str]]:
+        """返回当前仍在有效期内的房间手动接管快照，安全清理已过期条目（避免迭代期修改字典）。"""
+        moment = now or datetime.now(timezone.utc)
+        active: dict[str, dict[str, str]] = {}
+        expired: list[str] = []
+        for room_id, until in list(self._manual_overrides.items()):
+            if moment >= until:
+                expired.append(room_id)
+            else:
+                active[room_id] = {"until": until.isoformat(), "reason": "手动接管让位窗口"}
+        for room_id in expired:
+            self._manual_overrides.pop(room_id, None)
+        return active
 
     # ------------------------------------------------------------------ 规则评估
 

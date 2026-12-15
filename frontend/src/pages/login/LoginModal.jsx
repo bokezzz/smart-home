@@ -24,8 +24,8 @@ export function LoginModal({ open, onClose, onSuccess, showToast }) {
       } else {
         showToast?.(res.message || "账号或口令错误");
       }
-    } catch {
-      showToast?.("后端 /api/auth/login 接口尚未就绪");
+    } catch (err) {
+      showToast?.(err?.message || "登录请求失败，请检查后端服务是否已启动");
     } finally {
       setLoading(false);
     }

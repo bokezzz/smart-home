@@ -53,8 +53,12 @@ def _build_app(tmp_path: Path, *, with_dispatcher: bool = True) -> tuple[FastAPI
 
 @pytest.fixture()
 def client(tmp_path: Path):
+    from backend.config import settings
+    from backend.storage.auth_repo import issue_token
+
     app, conn = _build_app(tmp_path)
-    with TestClient(app) as test_client:
+    token = issue_token("u-home", settings.default_home_username, settings.auth_secret)
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as test_client:
         yield test_client
     conn.close()
 
@@ -136,6 +140,8 @@ def test_scenes_list_and_crud(client: TestClient) -> None:
 
 
 def test_trigger_scene_home_applies_thermal_and_stagger(client: TestClient) -> None:
+    # 种子数据默认厨房电磁炉已开启（占 1 台大功率），为验证回家模式同时错峰开启空调+热水器，调高并发上限至 3
+    client.put("/api/power/config", json={"max_concurrent_high_power": 3})
     body = client.post("/api/scenes/scene-home/trigger").json()
     assert body["code"] == 0
     data = body["data"]
@@ -159,8 +165,12 @@ def test_trigger_scene_away_turns_everything_off(client: TestClient) -> None:
 
 
 def test_trigger_unknown_scene_and_missing_dispatcher(tmp_path: Path) -> None:
+    from backend.config import settings
+    from backend.storage.auth_repo import issue_token
+
     app, conn = _build_app(tmp_path, with_dispatcher=False)
-    with TestClient(app) as test_client:
+    token = issue_token("u-home", settings.default_home_username, settings.auth_secret)
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as test_client:
         assert test_client.post("/api/scenes/scene-none/trigger").json()["code"] == 4040
         assert test_client.post("/api/scenes/scene-home/trigger").json()["code"] == 5003
     conn.close()
@@ -195,8 +205,12 @@ def test_adaptive_apply_dry_run_and_dispatch(client: TestClient) -> None:
 
 
 def test_adaptive_apply_without_dispatcher_returns_5003(tmp_path: Path) -> None:
+    from backend.config import settings
+    from backend.storage.auth_repo import issue_token
+
     app, conn = _build_app(tmp_path, with_dispatcher=False)
-    with TestClient(app) as test_client:
+    token = issue_token("u-home", settings.default_home_username, settings.auth_secret)
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as test_client:
         assert test_client.post("/api/adaptive/apply", json={"dry_run": True}).json()["code"] == 0
         assert test_client.post("/api/adaptive/apply", json={}).json()["code"] == 5003
     conn.close()

@@ -182,8 +182,15 @@ class PowerSafetyGuard:
             projected_circuit_power_w=projected_circuit,
         )
 
-    def record_high_power_start(self, now: datetime | None = None) -> None:
+    def record_high_power_start(self, now: datetime | None = None) -> datetime | None:
+        previous = self._last_high_power_start_at
         self._last_high_power_start_at = now or datetime.now(timezone.utc)
+        return previous
+
+    def restore_high_power_start(self, previous: datetime | None, expected_current: datetime | None = None) -> None:
+        """开机预占失败时回滚启动时间戳，仅在尚未被更新的启动覆盖时生效。"""
+        if expected_current is None or self._last_high_power_start_at == expected_current:
+            self._last_high_power_start_at = previous
 
     def plan_staggered_actions(
         self,
@@ -191,20 +198,29 @@ class PowerSafetyGuard:
         devices_by_id: dict[str, dict[str, Any]],
         config: PowerSafetyConfig,
     ) -> list[dict[str, Any]]:
-        """为一键场景中的大功率电器开机动作自动注入错峰延时，避免同一时刻启动。"""
-        planned: list[dict[str, Any]] = []
-        high_power_index = 0
-        for act in actions:
-            item = dict(act)
+        """为一键场景中的大功率电器开机动作按原始延时与 power_priority 自动注入错峰延时，避免同一时刻启动。"""
+        planned = [dict(act) for act in actions]
+        high_power_slots: list[tuple[int, int, int]] = []
+        for idx, item in enumerate(planned):
             dev = devices_by_id.get(str(item.get("deviceId", "")), {})
             rated = float(dev.get("rated_power_w", 0.0) or 0.0)
             is_high = bool(dev.get("is_high_power")) or rated >= config.high_power_threshold_w
             is_turning_on = item.get("capability") == "power" and item.get("value") is True
             if is_high and is_turning_on:
-                min_delay = high_power_index * config.stagger_interval_ms
-                item["delay_ms"] = max(int(item.get("delay_ms", 0) or 0), min_delay)
-                high_power_index += 1
-            planned.append(item)
+                orig_delay = max(0, int(item.get("delay_ms", 0) or 0))
+                priority = int(dev.get("power_priority", 5) or 5)
+                high_power_slots.append((orig_delay, priority, idx))
+
+        # 尊重原始延时顺序，同延时按优先级数值小者先启动，同优先级保持原动作顺序
+        high_power_slots.sort(key=lambda item: (item[0], item[1], item[2]))
+        last_scheduled_ms: int | None = None
+        for orig_delay, _, idx in high_power_slots:
+            if last_scheduled_ms is None:
+                scheduled = orig_delay
+            else:
+                scheduled = max(orig_delay, last_scheduled_ms + config.stagger_interval_ms)
+            planned[idx]["delay_ms"] = scheduled
+            last_scheduled_ms = scheduled
         return planned
 
 

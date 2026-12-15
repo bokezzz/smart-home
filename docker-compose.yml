@@ -1,2 +1,52 @@
-# Docker Compose 编排配置占位（待后端与数据库确定后补充）
-services: {}
+# 智能家居系统（v3.0 用电安全聚焦版）三服务本地容器编排
+# 启动演示环境：docker compose up
+# 启动空白环境：SEED_MODE=empty docker compose up
+
+services:
+  simulator:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      BACKEND_BASE_URL: http://backend:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+      SIM_REPORT_INTERVAL_SECONDS: "5"
+    command: >
+      sh -c "pip install --no-cache-dir -r simulator/requirements.txt &&
+             uvicorn simulator.main:app --host 0.0.0.0 --port 8001"
+    ports:
+      - "8001:8001"
+
+  backend:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - .:/app
+    depends_on:
+      - simulator
+    environment:
+      DATABASE_URL: sqlite:///./smart_home.db
+      SEED_MODE: ${SEED_MODE:-demo}
+      DEVICE_ADAPTER: http_simulator
+      SIMULATOR_BASE_URL: http://simulator:8001
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+    command: >
+      sh -c "pip install --no-cache-dir -r backend/requirements.txt &&
+             uvicorn backend.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+
+  frontend:
+    image: node:20-alpine
+    working_dir: /app/frontend
+    volumes:
+      - .:/app
+    depends_on:
+      - backend
+    environment:
+      VITE_API_TARGET: http://backend:8000
+    command: >
+      sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "5173:5173"

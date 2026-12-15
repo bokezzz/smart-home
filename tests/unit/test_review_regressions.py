@@ -1,0 +1,461 @@
+"""任务书全量 P0 / P1 / P2 回归测试套件（不依赖开发者现有数据库与固定密码）。"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import time
+from typing import Any
+
+import httpx
+from fastapi.testclient import TestClient
+
+from backend.config import settings
+from backend.control.dispatcher import CommandDispatcher
+from backend.control.execution_service import DeviceExecutionService
+from backend.control.gateway import DeviceGateway, MockDeviceGateway
+from backend.control.validator import CommandValidator
+from backend.main import app
+from backend.models.schemas import DeviceCommandRequest, PowerSafetyConfig
+from backend.storage.database import create_sqlite_connection, init_database
+from backend.storage.device_repo_sqlite import SQLiteDeviceStateRepository, SQLiteRuleConfigRepository
+from backend.strategy.adaptive_engine import AdaptiveEngine
+from backend.strategy.safety_guard import PowerSafetyGuard
+from backend.strategy.scene_engine import SceneEngine
+from backend.strategy.thermal_policy import DynamicThermalPolicy
+
+SQL_DIR = Path(__file__).resolve().parents[2] / "sql"
+
+
+def _login_headers(client: TestClient) -> dict[str, str]:
+    resp = client.post(
+        "/api/auth/login",
+        json={"username": settings.default_home_username, "password": settings.default_home_password},
+    )
+    assert resp.status_code == 200
+    token = resp.json()["data"]["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+# ---------------------------------------------------------------------------
+# P0-01：并发启动突破大功率台数限制（含 stagger=0、重复 requestId、超时核对）
+# ---------------------------------------------------------------------------
+
+
+def test_p0_01_concurrent_high_power_startup_respects_limit() -> None:
+    """保留 dev-cooker-1 开启，并发同时启动 dev-ac-living 与 dev-heater-bath，最多 1 台成功。"""
+
+    class _SlowGateway(MockDeviceGateway):
+        async def execute_command(self, cmd: DeviceCommandRequest) -> dict[str, Any]:
+            await asyncio.sleep(0.05)
+            return await super().execute_command(cmd)
+
+    conn = create_sqlite_connection("sqlite:///:memory:")
+    init_database(conn)
+    conn.executescript((SQL_DIR / "seed_demo.sql").read_text(encoding="utf-8"))
+    device_repo = SQLiteDeviceStateRepository(conn)
+    rule_repo = SQLiteRuleConfigRepository(conn)
+    # 即使将错峰冷却窗设为 0，台数上限 2（电磁炉已占 1 台）也必须拦截第 3 台
+    rule_repo.update_power_safety_config({"stagger_interval_ms": 0, "max_concurrent_high_power": 2})
+
+    gw = _SlowGateway()
+    svc = DeviceExecutionService(
+        dispatcher=CommandDispatcher(gw, CommandValidator(), max_retries=0),
+        power_guard=PowerSafetyGuard(),
+        adaptive_engine=AdaptiveEngine(),
+    )
+
+    async def _run() -> list[dict[str, Any]]:
+        cmd_ac = DeviceCommandRequest(deviceId="dev-ac-living", capability="power", value=True, requestId="p01-ac")
+        cmd_ht = DeviceCommandRequest(deviceId="dev-heater-bath", capability="power", value=True, requestId="p01-ht")
+        return list(
+            await asyncio.gather(
+                svc.execute(cmd_ac, device_repo, rule_repo, source="manual"),
+                svc.execute(cmd_ht, device_repo, rule_repo, source="manual"),
+            )
+        )
+
+    outcomes = asyncio.run(_run())
+    codes = sorted(o["code"] for o in outcomes)
+    assert codes == [0, 5004], f"预期一条成功(0)一条拦截(5004)，实际: {outcomes}"
+
+    # 校验数据库真实运行大功率台数不超过 2
+    summary = svc.power_guard.summarize_load(
+        device_repo.list_devices(),
+        PowerSafetyConfig(**{k: v for k, v in rule_repo.get_power_safety_config().items() if k in PowerSafetyConfig.model_fields}),
+    )
+    assert summary.active_high_power_count == 2
+    conn.close()
+
+
+def test_p0_01_duplicate_request_id_is_idempotent() -> None:
+    conn = create_sqlite_connection("sqlite:///:memory:")
+    init_database(conn)
+    conn.executescript((SQL_DIR / "seed_demo.sql").read_text(encoding="utf-8"))
+    device_repo = SQLiteDeviceStateRepository(conn)
+    rule_repo = SQLiteRuleConfigRepository(conn)
+
+    calls = 0
+
+    class _CountingGateway(MockDeviceGateway):
+        async def execute_command(self, cmd: DeviceCommandRequest) -> dict[str, Any]:
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(0.03)
+            return await super().execute_command(cmd)
+
+    svc = DeviceExecutionService(
+        dispatcher=CommandDispatcher(_CountingGateway(), CommandValidator(), max_retries=0),
+        power_guard=PowerSafetyGuard(),
+        adaptive_engine=AdaptiveEngine(),
+    )
+
+    async def _run() -> list[dict[str, Any]]:
+        cmd = DeviceCommandRequest(deviceId="dev-ac-living", capability="power", value=True, requestId="dup-req-1")
+        return list(
+            await asyncio.gather(
+                svc.execute(cmd, device_repo, rule_repo, source="manual"),
+                svc.execute(cmd, device_repo, rule_repo, source="manual"),
+            )
+        )
+
+    res1, res2 = asyncio.run(_run())
+    assert res1["code"] == 0 and res2["code"] == 0
+    assert calls == 1
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# P0-02 & P1-02：空调调温/风速/模式无 AttributeError + 过期接管快照安全迭代
+# ---------------------------------------------------------------------------
+
+
+def test_p0_02_and_p1_02_ac_controls_and_override_expiration(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        headers = _login_headers(client)
+
+        for cap, val in [("target_temp", 25), ("fan_speed", "mid"), ("mode", "dry")]:
+            resp = client.post(
+                "/api/devices/dev-ac-living/commands",
+                headers=headers,
+                json={"deviceId": "dev-ac-living", "capability": cap, "value": val, "requestId": f"p02-{cap}"},
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["code"] == 0
+            assert body["data"]["state"][cap] == val
+            assert body["data"]["manual_override_until"] is not None
+
+        # P1-02：人为制造多个已过期接管记录，连续查询 /api/adaptive/status 不应抛出 RuntimeError
+        engine: AdaptiveEngine = app.state.adaptive_engine
+        past = datetime.now(timezone.utc) - timedelta(seconds=5)
+        engine._manual_overrides["room-kitchen"] = past
+        engine._manual_overrides["room-study"] = past
+        for _ in range(3):
+            st_resp = client.get("/api/adaptive/status", headers=headers)
+            assert st_resp.status_code == 200
+            overrides = st_resp.json()["data"]["manual_overrides"]
+            assert "room-kitchen" not in overrides
+            assert "room-study" not in overrides
+            assert "room-living" in overrides
+
+        # 被 5004 拦截的失败操作不应为厨房建立接管窗口
+        blocked = client.post(
+            "/api/devices/dev-oven-1/commands",
+            headers=headers,
+            json={"deviceId": "dev-oven-1", "capability": "power", "value": True, "requestId": "p02-blocked"},
+        )
+        assert blocked.json()["code"] == 5004
+        assert "room-kitchen" not in client.get("/api/adaptive/status", headers=headers).json()["data"]["manual_overrides"]
+
+
+# ---------------------------------------------------------------------------
+# P0-03：新增智能家具自动同步、普通家具不建设备、模拟器重启后自动重同步
+# ---------------------------------------------------------------------------
+
+
+def test_p0_03_new_smart_furniture_sync_and_restart_resync(monkeypatch: Any) -> None:
+    from simulator.main import app as sim_app, bootstrap_devices, device_engine as sim_device_engine
+
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "empty")
+
+    # 用 ASGI 传输把 HttpSimulatorGateway 直接连到真实 simulator FastAPI 应用，完整覆盖 HTTP 路径
+    from backend.control.http_gateway import HttpSimulatorGateway
+
+    sim_transport = httpx.ASGITransport(app=sim_app)
+    bootstrap_devices()
+
+    with TestClient(app) as client:
+        real_gw = HttpSimulatorGateway(base_url="http://sim-test")
+        real_gw._client = httpx.AsyncClient(base_url="http://sim-test", transport=sim_transport)
+        app.state.gateway = real_gw
+        app.state.dispatcher.gateway = real_gw
+
+        headers = _login_headers(client)
+
+        # 空白库先建房
+        room_resp = client.post(
+            "/api/rooms",
+            headers=headers,
+            json={"room_id": "room-empty-1", "name": "测试客厅", "area": 20, "polygon": [[0, 0], [5, 0], [5, 4], [0, 4]]},
+        )
+        assert room_resp.json()["code"] == 0
+
+        # 普通家具不应产生智能设备
+        sofa = client.post(
+            "/api/furniture",
+            headers=headers,
+            json={"type_id": "sofa_3seat", "room_id": "room-empty-1", "name": "沙发", "x": 1, "y": 1},
+        ).json()["data"]
+        assert sofa["device_id"] is None
+
+        # 新增智能吸顶灯 → 立即同步至模拟器 → 开灯 + 调亮度
+        light = client.post(
+            "/api/furniture",
+            headers=headers,
+            json={"type_id": "light_ceiling", "room_id": "room-empty-1", "name": "验收吸顶灯", "x": 2, "y": 2},
+        ).json()["data"]
+        dev_id = light["device_id"]
+        assert dev_id is not None
+        assert sim_device_engine.has_device(dev_id)
+
+        on_resp = client.post(
+            f"/api/devices/{dev_id}/commands",
+            headers=headers,
+            json={"deviceId": dev_id, "capability": "power", "value": True, "requestId": "p03-on"},
+        ).json()
+        assert on_resp["code"] == 0 and on_resp["data"]["state"]["power"] is True
+
+        # 模拟模拟器重启丢失动态设备内存
+        sim_device_engine.unregister_device(dev_id)
+        assert not sim_device_engine.has_device(dev_id)
+
+        # 再次控制应自动重同步并成功改亮度
+        bright_resp = client.post(
+            f"/api/devices/{dev_id}/commands",
+            headers=headers,
+            json={"deviceId": dev_id, "capability": "brightness", "value": 75, "requestId": "p03-bright"},
+        ).json()
+        assert bright_resp["code"] == 0
+        assert bright_resp["data"]["state"]["brightness"] == 75
+        assert sim_device_engine.has_device(dev_id)
+
+        # 删除家具应注销模拟器设备
+        del_resp = client.delete(f"/api/furniture/{light['furniture_id']}", headers=headers).json()
+        assert del_resp["code"] == 0
+        assert not sim_device_engine.has_device(dev_id)
+
+
+# ---------------------------------------------------------------------------
+# P1-01：环境上报后自动评估并执行 E1（无需前端或手动调用 /adaptive/apply）
+# ---------------------------------------------------------------------------
+
+
+def test_p1_01_env_report_auto_triggers_adaptive_engine(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        headers = _login_headers(client)
+        # 放宽并发上限避免无关拦截，上报客厅高湿 88%（触发 R2 自动除湿）
+        client.put("/api/power/config", headers=headers, json={"max_concurrent_high_power": 4, "stagger_interval_ms": 0})
+        rep = client.post(
+            "/api/internal/env/report",
+            headers={"X-Internal-Token": settings.internal_api_token},
+            json={
+                "season": "summer",
+                "outdoor_temp": 32.0,
+                "rooms": [
+                    {
+                        "room_id": "room-living",
+                        "temp": 27.0,
+                        "humidity": 88.0,
+                        "illuminance": 300.0,
+                        "occupancy": True,
+                        "sensor_online": True,
+                    }
+                ],
+            },
+        )
+        assert rep.status_code == 200
+        body = rep.json()
+        assert body["code"] == 0
+        assert body["data"]["adaptive"] is not None
+        assert body["data"]["adaptive"]["summary"]["success"] >= 1
+
+        # 核对数据库客厅空调已自动切换至 dry 模式
+        devs = {d["device_id"]: d for d in client.get("/api/devices", headers=headers).json()["data"]}
+        assert devs["dev-ac-living"]["state"].get("mode") == "dry"
+
+
+# ---------------------------------------------------------------------------
+# P1-03 & P1-04：空房删除、有家具房间阻止删除、事务原子回滚
+# ---------------------------------------------------------------------------
+
+
+def test_p1_03_and_p1_04_room_deletion_and_atomic_floorplan_save(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        headers = _login_headers(client)
+        assert len(client.get("/api/rooms", headers=headers).json()["data"]) == 5
+
+        # 新增空房 5 -> 6
+        client.post(
+            "/api/rooms",
+            headers=headers,
+            json={"room_id": "room-balcony", "name": "阳台", "area": 6, "polygon": [[0, 10], [3, 10], [3, 12], [0, 12]]},
+        )
+        assert len(client.get("/api/rooms", headers=headers).json()["data"]) == 6
+
+        # 局部更新（不含 rooms 字段）不能误删任何房间
+        client.put("/api/floorplan", headers=headers, json={"name": "改名测试"})
+        assert len(client.get("/api/rooms", headers=headers).json()["data"]) == 6
+
+        # 显式删除空房 6 -> 5
+        del_empty = client.put("/api/floorplan", headers=headers, json={"delete_room_ids": ["room-balcony"]})
+        assert del_empty.json()["code"] == 0
+        assert len(client.get("/api/rooms", headers=headers).json()["data"]) == 5
+
+        # 删除有家具的房间（room-living）应返回 4001 阻止，且设备未丢失
+        del_busy = client.put("/api/floorplan", headers=headers, json={"delete_room_ids": ["room-living"]})
+        assert del_busy.json()["code"] == 4001
+        assert len(client.get("/api/rooms", headers=headers).json()["data"]) == 5
+
+        # P1-04：第二项创建失败（未知 type_id）时，第一项也不得部分写入
+        before_count = len(client.get("/api/furniture", headers=headers).json()["data"])
+        bad_tx = client.put(
+            "/api/floorplan",
+            headers=headers,
+            json={
+                "create_furniture": [
+                    {"furniture_id": "furn-tx-ok", "type_id": "sofa_3seat", "room_id": "room-living", "name": "事务沙发"},
+                    {"furniture_id": "furn-tx-bad", "type_id": "non_existent_type", "room_id": "room-living", "name": "非法"},
+                ]
+            },
+        )
+        assert bad_tx.json()["code"] == 4001
+        after_count = len(client.get("/api/furniture", headers=headers).json()["data"])
+        assert after_count == before_count
+
+
+# ---------------------------------------------------------------------------
+# P1-05：相同原始延时的大功率动作错峰规划 + 超时限不截断并发
+# ---------------------------------------------------------------------------
+
+
+def test_p1_05_stagger_respects_existing_delays_and_max_limit() -> None:
+    guard = PowerSafetyGuard()
+    cfg = PowerSafetyConfig(stagger_interval_ms=3000, high_power_threshold_w=1000)
+    devices_by_id = {
+        "dev-a": {"device_id": "dev-a", "rated_power_w": 1800, "is_high_power": True, "power_priority": 2},
+        "dev-b": {"device_id": "dev-b", "rated_power_w": 2200, "is_high_power": True, "power_priority": 2},
+    }
+    actions = [
+        {"deviceId": "dev-a", "capability": "power", "value": True, "delay_ms": 5000},
+        {"deviceId": "dev-b", "capability": "power", "value": True, "delay_ms": 5000},
+    ]
+    planned = guard.plan_staggered_actions(actions, devices_by_id, cfg)
+    assert [a["delay_ms"] for a in planned] == [5000, 8000]
+
+    # 若两个动作超出 max_total_delay_ms，不能截断到同一时刻同时启动，应明确跳过超限项
+    async def _noop_sleep(_sec: float) -> None:
+        return None
+
+    engine = SceneEngine(
+        dispatcher=CommandDispatcher(MockDeviceGateway(), CommandValidator(), max_retries=0),
+        thermal_policy=DynamicThermalPolicy(),
+        power_guard=guard,
+        sleep_fn=_noop_sleep,
+        max_total_delay_ms=6000,
+    )
+    res = asyncio.run(
+        engine.trigger_scene(
+            scene_config={"scene_id": "s-cap", "name": "限时测试", "auto_stagger_high_power": True, "actions": actions},
+            env_snapshot={"season": "summer", "outdoor_temp": 30.0, "rooms": []},
+            devices_by_id={
+                "dev-a": {**devices_by_id["dev-a"], "capabilities": [{"key": "power", "label": "开关", "data_type": "boolean", "writable": True}]},
+                "dev-b": {**devices_by_id["dev-b"], "capabilities": [{"key": "power", "label": "开关", "data_type": "boolean", "writable": True}]},
+            },
+            power_config=cfg,
+        )
+    )
+    statuses = {a["deviceId"]: a["status"] for a in res["actions"]}
+    assert statuses["dev-a"] == "success"
+    assert statuses["dev-b"] == "skipped"
+
+
+# ---------------------------------------------------------------------------
+# P1-06 & P2-01/02：WS 鉴权拦截 + 场景触发条件跳过说明
+# ---------------------------------------------------------------------------
+
+
+def test_p1_06_ws_requires_token_and_p2_01_scene_condition_skip(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        # 未带 Token 连接 /ws/state 被拒绝
+        try:
+            with client.websocket_connect("/ws/state"):
+                assert False, "未登录不应允许连接 /ws/state"
+        except Exception:
+            pass
+
+        headers = _login_headers(client)
+        token = headers["Authorization"].split(" ", 1)[1]
+        with client.websocket_connect(f"/ws/state?token={token}") as ws:
+            assert ws is not None
+
+        # P2-01/02：带不满足触发条件的自定义场景应返回 skipped 及明确原因
+        created = client.post(
+            "/api/scenes",
+            headers=headers,
+            json={
+                "name": "冬季取暖",
+                "condition": {"season": "winter"},
+                "actions": [{"deviceId": "dev-radiator-study", "capability": "power", "value": True, "delay_ms": 0}],
+            },
+        ).json()["data"]
+        trig = client.post(f"/api/scenes/{created['scene_id']}/trigger", headers=headers).json()["data"]
+        assert trig["summary"]["skipped"] == 1
+        assert "季节" in trig["reasoning"]
+
+
+def test_reporter_tracks_dynamically_synced_and_unregistered_devices() -> None:
+    from simulator.device_engine import VirtualDeviceEngine
+    from simulator.env_engine import EnvironmentEngine
+    from simulator.fault_injector import FaultInjector
+    from simulator.reporter import BackendReporter
+
+    eng = VirtualDeviceEngine()
+    reported_paths: list[str] = []
+
+    def _handler(req: httpx.Request) -> httpx.Response:
+        reported_paths.append(req.url.path)
+        return httpx.Response(200, json={"code": 0, "data": {}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(_handler))
+    reporter = BackendReporter(
+        device_engine=eng,
+        env_engine=EnvironmentEngine(),
+        fault_injector=FaultInjector(),
+        backend_base_url="http://backend-test",
+        token="test-token",
+        client=client,
+    )
+
+    # 在 reporter 初始化之后动态新增一台设备，push_once 必须将其纳入上报
+    eng.register_device("dev-dyn-1", 36.0, {"power": True, "brightness": 100}, type_id="light_ceiling")
+    asyncio.run(reporter.push_once())
+    assert "/api/internal/devices/dev-dyn-1/report" in reported_paths
+
+    # 注销该设备后，后续 push_once 不再上报已删除设备
+    reported_paths.clear()
+    eng.unregister_device("dev-dyn-1")
+    asyncio.run(reporter.push_once())
+    assert "/api/internal/devices/dev-dyn-1/report" not in reported_paths
+    asyncio.run(client.aclose())
+

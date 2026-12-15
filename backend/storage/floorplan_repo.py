@@ -132,6 +132,19 @@ class SQLiteFloorplanRepository(FloorplanRepository):
             "furniture": furniture_list,
         }
 
+    def delete_room(self, room_id: str) -> bool:
+        """显式删除空房；若房间内仍有家具或智能设备，拒绝删除并抛出 ValueError。"""
+        row = self.conn.execute("SELECT name FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
+        if row is None:
+            return False
+        furn_cnt = self.conn.execute("SELECT COUNT(*) FROM furniture WHERE room_id = ?", (room_id,)).fetchone()[0]
+        dev_cnt = self.conn.execute("SELECT COUNT(*) FROM devices WHERE room_id = ?", (room_id,)).fetchone()[0]
+        if furn_cnt > 0 or dev_cnt > 0:
+            raise ValueError(f"房间「{row['name']}」内仍有 {furn_cnt} 件家具 / {dev_cnt} 台设备，请先移除或迁移后再删除")
+        with self.conn:
+            cursor = self.conn.execute("DELETE FROM rooms WHERE room_id = ?", (room_id,))
+        return cursor.rowcount > 0
+
     def save_floorplan(self, payload: dict[str, Any]) -> dict[str, Any]:
         now_iso = datetime.now(timezone.utc).isoformat()
         existing = self._default_floorplan_row()
@@ -148,6 +161,26 @@ class SQLiteFloorplanRepository(FloorplanRepository):
                 "windows": payload.get("windows", []),
             }
 
+        has_rooms_key = "rooms" in payload and isinstance(payload.get("rooms"), list)
+        explicit_delete_room_ids: list[str] = [
+            str(rid) for rid in (payload.get("delete_room_ids") or []) if rid
+        ]
+        if payload.get("sync_rooms") is True and has_rooms_key:
+            keep_ids = {str(r.get("room_id")) for r in payload.get("rooms", []) if r.get("room_id")}
+            existing_room_ids = [
+                str(r["room_id"]) for r in self.conn.execute("SELECT room_id FROM rooms").fetchall()
+            ]
+            for rid in existing_room_ids:
+                if rid not in keep_ids and rid not in explicit_delete_room_ids:
+                    explicit_delete_room_ids.append(rid)
+
+        delete_furniture_ids: list[str] = [
+            str(fid) for fid in (payload.get("delete_furniture_ids") or []) if fid
+        ]
+        create_furniture_items: list[dict[str, Any]] = [
+            item for item in (payload.get("create_furniture") or []) if isinstance(item, dict)
+        ]
+
         with self.conn:
             self.conn.execute(
                 """
@@ -161,8 +194,8 @@ class SQLiteFloorplanRepository(FloorplanRepository):
                 (floorplan_id, name, json.dumps(structure, ensure_ascii=False), now_iso),
             )
 
-            # 按 ID 增量更新/新增房间（不清空重建，保护外键与设备关联）
-            for room in payload.get("rooms", []):
+            # 1. 按 ID 增量更新/新增房间（保护外键与设备关联）
+            for room in payload.get("rooms", []) or []:
                 r_id = room.get("room_id") or f"room-{uuid.uuid4().hex[:8]}"
                 self.conn.execute(
                     """
@@ -184,8 +217,8 @@ class SQLiteFloorplanRepository(FloorplanRepository):
                     ),
                 )
 
-            # 按 ID 增量更新或新增家具（不清空重建，保留 devices 绑定与历史日志）
-            for item in payload.get("furniture", []):
+            # 2. 按 ID 增量更新或新增已有家具（保留 devices 绑定与历史日志）
+            for item in payload.get("furniture", []) or []:
                 f_id = item.get("furniture_id") or f"furn-{uuid.uuid4().hex[:8]}"
                 exists = self.conn.execute(
                     "SELECT 1 FROM furniture WHERE furniture_id = ?", (f_id,)
@@ -212,57 +245,81 @@ class SQLiteFloorplanRepository(FloorplanRepository):
                         "UPDATE devices SET room_id = ?, name = ?, updated_at = ? WHERE furniture_id = ?",
                         (item.get("room_id"), str(item.get("name", "")), now_iso, f_id),
                     )
-                elif item.get("type_id"):
-                    ft = self.conn.execute(
-                        "SELECT name, category, is_smart FROM furniture_types WHERE type_id = ?",
-                        (item["type_id"],),
-                    ).fetchone()
-                    if ft is None:
-                        continue
-                    f_name = str(item.get("name") or ft["name"])
-                    self.conn.execute(
-                        """
-                        INSERT INTO furniture (furniture_id, type_id, room_id, name, x, y, z, rotation, extra_json)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            f_id,
-                            item["type_id"],
-                            item.get("room_id"),
-                            f_name,
-                            float(item.get("x", 0.0) or 0.0),
-                            float(item.get("y", 0.0) or 0.0),
-                            float(item.get("z", 0.0) or 0.0),
-                            float(item.get("rotation", 0.0) or 0.0),
-                            json.dumps(item.get("extra", {}), ensure_ascii=False),
-                        ),
+                else:
+                    self._insert_furniture_and_device_in_tx(item, now_iso)
+
+            # 3. 同一事务内删除被移除的家具（级联清理 devices）
+            for del_fid in delete_furniture_ids:
+                self.conn.execute("DELETE FROM furniture WHERE furniture_id = ?", (del_fid,))
+
+            # 4. 同一事务内创建新拖入的家具与智能设备（任何一项失败整笔回滚）
+            for new_item in create_furniture_items:
+                self._insert_furniture_and_device_in_tx(new_item, now_iso)
+
+            # 5. 同一事务内显式删除空房（若房间内仍有家具或设备，抛错回滚整笔事务）
+            for del_rid in explicit_delete_room_ids:
+                r_row = self.conn.execute("SELECT name FROM rooms WHERE room_id = ?", (del_rid,)).fetchone()
+                if r_row is None:
+                    continue
+                furn_cnt = self.conn.execute(
+                    "SELECT COUNT(*) FROM furniture WHERE room_id = ?", (del_rid,)
+                ).fetchone()[0]
+                dev_cnt = self.conn.execute(
+                    "SELECT COUNT(*) FROM devices WHERE room_id = ?", (del_rid,)
+                ).fetchone()[0]
+                if furn_cnt > 0 or dev_cnt > 0:
+                    raise ValueError(
+                        f"房间「{r_row['name']}」内仍有 {furn_cnt} 件家具 / {dev_cnt} 台设备，请先移除或迁移后再删除"
                     )
-                    if bool(ft["is_smart"]):
-                        dev_id = str(item.get("device_id") or f"dev-{uuid.uuid4().hex[:8]}")
-                        default_circuit = (
-                            "kitchen"
-                            if ft["category"] == "kitchen"
-                            else ("ac" if ft["category"] == "climate" else "general")
-                        )
-                        self.conn.execute(
-                            """
-                            INSERT INTO devices (
-                                device_id, furniture_id, room_id, type_id, name, circuit,
-                                online, current_power_w, state_json, last_seen_at, updated_at
-                            )
-                            VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)
-                            """,
-                            (
-                                dev_id,
-                                f_id,
-                                item.get("room_id"),
-                                item["type_id"],
-                                f_name,
-                                str(item.get("circuit") or default_circuit),
-                                json.dumps({"power": False, "power_w": 0}, ensure_ascii=False),
-                                now_iso,
-                                now_iso,
-                            ),
-                        )
+                self.conn.execute("DELETE FROM rooms WHERE room_id = ?", (del_rid,))
 
         return self.get_floorplan()
+
+    def _insert_furniture_and_device_in_tx(self, item: dict[str, Any], now_iso: str) -> None:
+        type_id = str(item.get("type_id") or "")
+        ft = self.conn.execute(
+            "SELECT type_id, name, category, is_smart FROM furniture_types WHERE type_id = ?",
+            (type_id,),
+        ).fetchone()
+        if ft is None:
+            raise ValueError(f"未知的家具/设备类型: {type_id}")
+        f_id = str(item.get("furniture_id") or f"furn-{uuid.uuid4().hex[:8]}")
+        name = str(item.get("name") or ft["name"])
+        self.conn.execute(
+            """
+            INSERT INTO furniture (furniture_id, type_id, room_id, name, x, y, z, rotation, extra_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f_id,
+                type_id,
+                item.get("room_id"),
+                name,
+                float(item.get("x", 0.0) or 0.0),
+                float(item.get("y", 0.0) or 0.0),
+                float(item.get("z", 0.0) or 0.0),
+                float(item.get("rotation", 0.0) or 0.0),
+                json.dumps(item.get("extra", {}), ensure_ascii=False),
+            ),
+        )
+        if bool(ft["is_smart"]):
+            dev_id = str(item.get("device_id") or f"dev-{uuid.uuid4().hex[:8]}")
+            circuit = str(item.get("circuit") or self._default_circuit_for(str(ft["category"])))
+            init_state = json.dumps({"power": False, "power_w": 0}, ensure_ascii=False)
+            self.conn.execute(
+                """
+                INSERT INTO devices (
+                    device_id, furniture_id, room_id, type_id, name, circuit,
+                    online, current_power_w, state_json, last_seen_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)
+                """,
+                (dev_id, f_id, item.get("room_id"), type_id, name, circuit, init_state, now_iso, now_iso),
+            )
+
+    @staticmethod
+    def _default_circuit_for(category: str) -> str:
+        if category == "kitchen":
+            return "kitchen"
+        if category in {"hvac", "climate"}:
+            return "ac"
+        return "general"

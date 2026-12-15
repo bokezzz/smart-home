@@ -15,26 +15,34 @@ const DEFAULT_POWER_CFG = {
   circuit_limits: { kitchen: 4000, ac: 5000, general: 3000 },
 };
 
-export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, showToast }) {
+export function SceneAndPowerModal({ open, smartItems = [], typesById = {}, onClose, onRefresh, showToast }) {
   const [tab, setTab] = useState("scenes");
   const [scenes, setScenes] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [lastResult, setLastResult] = useState(null);
   const [newSceneName, setNewSceneName] = useState("");
   const [editingScene, setEditingScene] = useState(null);
   const [newActionDeviceId, setNewActionDeviceId] = useState("");
+  const [newActionCap, setNewActionCap] = useState("power");
   const [newActionValue, setNewActionValue] = useState("true");
   const [newActionDelay, setNewActionDelay] = useState(0);
   const [powerCfg, setPowerCfg] = useState(DEFAULT_POWER_CFG);
   const [busy, setBusy] = useState(false);
 
   const loadData = useCallback(async () => {
-    apiClient.listScenes().then((r) => r.code === 0 && setScenes(r.data || [])).catch(() => {});
-    apiClient
-      .getPowerConfig()
-      .then((r) => {
-        if (r.code === 0 && r.data) setPowerCfg({ ...DEFAULT_POWER_CFG, ...r.data });
-      })
-      .catch(() => {});
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [scRes, pwRes] = await Promise.all([apiClient.listScenes(), apiClient.getPowerConfig()]);
+      if (scRes.code === 0) setScenes(scRes.data || []);
+      else setLoadError(scRes.message || "加载场景列表失败");
+      if (pwRes.code === 0 && pwRes.data) setPowerCfg({ ...DEFAULT_POWER_CFG, ...pwRes.data });
+    } catch (err) {
+      setLoadError(err?.message || "加载场景与阈值失败，请检查网络连接");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -46,6 +54,22 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
       setNewActionDeviceId(smartItems[0].device_id);
     }
   }, [smartItems, newActionDeviceId]);
+
+  const selectedSmartItem = smartItems.find((it) => it.device_id === newActionDeviceId) || null;
+  const writableCaps = (typesById[selectedSmartItem?.type_id]?.capabilities || []).filter(
+    (c) => c.writable !== false
+  );
+  const activeCapMeta = writableCaps.find((c) => c.key === newActionCap) || writableCaps[0] || null;
+
+  useEffect(() => {
+    if (writableCaps.length > 0 && !writableCaps.some((c) => c.key === newActionCap)) {
+      const first = writableCaps[0];
+      setNewActionCap(first.key);
+      if (first.data_type === "boolean") setNewActionValue("true");
+      else if (first.data_type === "enum") setNewActionValue(String(first.options?.[0] ?? ""));
+      else setNewActionValue(String(first.min ?? 0));
+    }
+  }, [newActionDeviceId, writableCaps, newActionCap]);
 
   if (!open) return null;
 
@@ -60,8 +84,8 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
       } else {
         showToast?.(res.message || "场景触发失败");
       }
-    } catch {
-      showToast?.("后端 /api/scenes/{id}/trigger 尚未就绪");
+    } catch (err) {
+      showToast?.(err?.message || "场景触发请求失败");
     } finally {
       setBusy(false);
     }
@@ -81,11 +105,12 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
         setNewSceneName("");
         showToast?.("自定义场景已保存");
         loadData();
+        onRefresh?.();
       } else {
         showToast?.(res.message || "新建场景失败");
       }
-    } catch {
-      showToast?.("后端 /api/scenes 尚未就绪");
+    } catch (err) {
+      showToast?.(err?.message || "新建场景请求失败");
     }
   };
 
@@ -96,20 +121,28 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
         if (editingScene?.scene_id === sceneId) setEditingScene(null);
         showToast?.(`已删除场景「${name}」`);
         loadData();
+        onRefresh?.();
       } else {
         showToast?.(res.message || "删除场景失败");
       }
-    } catch {
-      showToast?.("后端 /api/scenes/{id} 删除接口尚未就绪");
+    } catch (err) {
+      showToast?.(err?.message || "删除场景请求失败");
     }
   };
 
   const handleAddActionToDraft = () => {
     if (!editingScene || !newActionDeviceId) return;
+    const capKey = activeCapMeta?.key || newActionCap || "power";
+    let parsedValue = newActionValue === "true";
+    if (activeCapMeta?.data_type === "number") {
+      parsedValue = Number(newActionValue);
+    } else if (activeCapMeta?.data_type === "enum") {
+      parsedValue = String(newActionValue);
+    }
     const action = {
       deviceId: newActionDeviceId,
-      capability: "power",
-      value: newActionValue === "true",
+      capability: capKey,
+      value: parsedValue,
       delay_ms: Number(newActionDelay) || 0,
     };
     setEditingScene({
@@ -126,17 +159,19 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
         name: editingScene.name,
         use_dynamic_thermal: editingScene.use_dynamic_thermal ?? true,
         auto_stagger_high_power: editingScene.auto_stagger_high_power ?? true,
+        condition: editingScene.condition || null,
         actions: editingScene.actions || [],
       });
       if (res.code === 0) {
         showToast?.(`场景「${editingScene.name}」动作配置已保存`);
         setEditingScene(null);
         loadData();
+        onRefresh?.();
       } else {
         showToast?.(res.message || "保存场景失败");
       }
-    } catch {
-      showToast?.("后端 PUT /api/scenes/{id} 尚未就绪");
+    } catch (err) {
+      showToast?.(err?.message || "保存场景请求失败");
     } finally {
       setBusy(false);
     }
@@ -153,8 +188,8 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
       } else {
         showToast?.(res.message || "保存失败");
       }
-    } catch {
-      showToast?.("后端 /api/power/config 尚未就绪");
+    } catch (err) {
+      showToast?.(err?.message || "保存用电安全阈值请求失败");
     } finally {
       setBusy(false);
     }
@@ -180,8 +215,12 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
         {tab === "scenes" ? (
           <div className="table-wrap">
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "10px 0" }}>
-              {scenes.length === 0 ? (
-                <p className="brand-sub">等待后端 /api/scenes 接口就绪后自动加载回家/离家/睡眠场景。</p>
+              {loading ? (
+                <p className="brand-sub">正在加载场景列表...</p>
+              ) : loadError ? (
+                <p className="brand-sub" style={{ color: "var(--glass-status-danger)" }}>{loadError}</p>
+              ) : scenes.length === 0 ? (
+                <p className="brand-sub">当前暂无场景，请在下方输入名称新建自定义场景。</p>
               ) : (
                 scenes.map((sc) => (
                   <div key={sc.scene_id} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
@@ -256,12 +295,60 @@ export function SceneAndPowerModal({ open, smartItems = [], onClose, onRefresh, 
                   </select>
                   <select
                     className="glass-input"
-                    value={newActionValue}
-                    onChange={(e) => setNewActionValue(e.target.value)}
+                    value={activeCapMeta?.key || newActionCap}
+                    onChange={(e) => {
+                      const nextKey = e.target.value;
+                      setNewActionCap(nextKey);
+                      const nextMeta = writableCaps.find((c) => c.key === nextKey);
+                      if (nextMeta?.data_type === "boolean") setNewActionValue("true");
+                      else if (nextMeta?.data_type === "enum") setNewActionValue(String(nextMeta.options?.[0] ?? ""));
+                      else if (nextMeta?.data_type === "number") setNewActionValue(String(nextMeta.min ?? 0));
+                    }}
                   >
-                    <option value="true">开启 (power=true)</option>
-                    <option value="false">关闭 (power=false)</option>
+                    {writableCaps.length === 0 ? (
+                      <option value="power">开关 (power)</option>
+                    ) : (
+                      writableCaps.map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {c.label || c.key} ({c.key})
+                        </option>
+                      ))
+                    )}
                   </select>
+                  {activeCapMeta?.data_type === "enum" ? (
+                    <select
+                      className="glass-input"
+                      value={newActionValue}
+                      onChange={(e) => setNewActionValue(e.target.value)}
+                    >
+                      {(activeCapMeta.options || []).map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : activeCapMeta?.data_type === "number" ? (
+                    <input
+                      className="glass-input"
+                      type="number"
+                      style={{ width: 92 }}
+                      min={activeCapMeta.min}
+                      max={activeCapMeta.max}
+                      step={activeCapMeta.step || 1}
+                      value={newActionValue}
+                      onChange={(e) => setNewActionValue(e.target.value)}
+                      placeholder={`${activeCapMeta.min ?? 0}~${activeCapMeta.max ?? 100}`}
+                    />
+                  ) : (
+                    <select
+                      className="glass-input"
+                      value={newActionValue}
+                      onChange={(e) => setNewActionValue(e.target.value)}
+                    >
+                      <option value="true">开启 (true)</option>
+                      <option value="false">关闭 (false)</option>
+                    </select>
+                  )}
                   <input
                     type="number"
                     className="glass-input tabular"

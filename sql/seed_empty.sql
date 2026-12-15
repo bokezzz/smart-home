@@ -3,7 +3,7 @@
 -- 说明：仅保留默认登录账号、完整 11 类标准家具/设备类型库、空画布与默认安全阈值，不预置任何房间与设备实例
 
 INSERT OR IGNORE INTO users (user_id, username, password_hash, display_name, created_at) VALUES
-('u-home', 'home', 'd29489578c775c487c0c146c31c908b9044e696d78323e4f96a7357b421f2e0f', '家庭主控账户', '2026-12-06T00:00:00+08:00');
+('u-home', 'home', 'c84a82376e398e6ae3a8099feaeca4a5f45b2c9a410872f3c548bfaf90047f99', '家庭主控账户', '2026-12-06T00:00:00+08:00');
 
 INSERT OR IGNORE INTO furniture_types (
     type_id, name, category, is_smart, rated_power_w, is_high_power, power_priority,
