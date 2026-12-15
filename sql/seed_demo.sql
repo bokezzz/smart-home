@@ -1,8 +1,8 @@
 -- 完整演示初始化数据（v3.0 用电安全聚焦版，M4.3，归属：组长）
--- 默认登录账号：username = 'home'，password = 'home123'（演示环境 SHA-256 哈希）
+-- 默认登录账号：username = 'home'，password = 'home123'（标准库 scrypt 加盐哈希，见 backend/storage/auth_repo.py）
 
 INSERT OR IGNORE INTO users (user_id, username, password_hash, display_name, created_at) VALUES
-('u-home', 'home', 'd29489578c775c487c0c146c31c908b9044e696d78323e4f96a7357b421f2e0f', '家庭主控账户', '2026-12-06T00:00:00+08:00');
+('u-home', 'home', 'scrypt$736d617274686f6d652d64656d6f2d73616c74$bcedca19b7f9e86696848b57810b06edc52ebb8559367dc0b3347b856209442c', '家庭主控账户', '2026-12-06T00:00:00+08:00');
 
 -- 1. 家具与智能设备类型库（三层配置驱动：类型 — 功率与能力元数据 — 状态）
 INSERT OR IGNORE INTO furniture_types (
