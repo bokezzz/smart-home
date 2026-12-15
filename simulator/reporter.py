@@ -58,9 +58,16 @@ class BackendReporter:
         self._owns_client = client is None
         self._task: asyncio.Task[None] | None = None
         self._warned_unreachable = False
-        self._devices: dict[str, dict[str, Any]] = {
-            device_id: DEVICES.get(device_id, {}) for device_id in device_engine.device_ids()
-        }
+
+    def _active_devices(self) -> dict[str, dict[str, Any]]:
+        """动态读取模拟器当前活跃设备，覆盖运行时 sync 新增设备并自动排除已注销设备。"""
+        active: dict[str, dict[str, Any]] = {}
+        for device_id in self._device_engine.device_ids():
+            meta = dict(DEVICES.get(device_id, {}))
+            if not meta.get("type_id"):
+                meta["type_id"] = self._device_engine.get_type(device_id)
+            active[device_id] = meta
+        return active
 
     # ---------------------------------------------------------------- 生命周期
 
@@ -71,7 +78,7 @@ class BackendReporter:
         logger.info(
             "上报任务已启动：每 %.1fs 推送 %d 台设备环境与状态 → %s",
             self._interval,
-            len(self._devices),
+            len(self._active_devices()),
             self._base_url,
         )
 
@@ -98,7 +105,7 @@ class BackendReporter:
 
     def _advance_physics(self) -> None:
         running_acs: list[dict[str, Any]] = []
-        for device_id, meta in self._devices.items():
+        for device_id, meta in self._active_devices().items():
             if meta.get("type_id") != "ac_wall":
                 continue
             state = self._device_engine.get_state(device_id)
@@ -113,7 +120,7 @@ class BackendReporter:
         self._env_engine.tick(running_acs=running_acs)
 
     def _dirty_sensor_active(self) -> bool:
-        return any(self._faults.get_fault(device_id) == "dirty_sensor" for device_id in self._devices)
+        return any(self._faults.get_fault(device_id) == "dirty_sensor" for device_id in self._active_devices())
 
     async def _push_env(self) -> bool:
         snapshot = self._env_engine.snapshot()
@@ -144,7 +151,7 @@ class BackendReporter:
         dirty = self._dirty_sensor_active()
         total = 0
         ok = 0
-        for device_id, meta in self._devices.items():
+        for device_id, meta in self._active_devices().items():
             state = self._device_engine.get_state(device_id)
             if not state:
                 continue

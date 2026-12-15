@@ -4,7 +4,9 @@
 #
 # 用法：
 #   bash start.sh                 # 默认完整演示数据
-#   SEED_MODE=empty bash start.sh # 空白环境（从零建图）
+#   bash start.sh --empty         # 空白环境（从零建图）
+#   bash start.sh --reset         # 先重置本地 smart_home.db 再启动
+#   SEED_MODE=empty bash start.sh # 等价于 --empty
 #   SKIP_FRONTEND=1 bash start.sh # 只启动后端与模拟器
 set -euo pipefail
 
@@ -14,6 +16,23 @@ cd "$ROOT_DIR"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 SIM_PORT="${SIM_PORT:-8001}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+
+SEED_MODE="${SEED_MODE:-demo}"
+RESET_DB="0"
+for arg in "$@"; do
+  case "$arg" in
+    --empty) SEED_MODE="empty" ;;
+    --demo)  SEED_MODE="demo" ;;
+    --reset) RESET_DB="1" ;;
+    *) echo "[smart-home] 未知参数: $arg（支持 --demo | --empty | --reset）" >&2; exit 1 ;;
+  esac
+done
+export SEED_MODE
+
+if [ "$RESET_DB" = "1" ]; then
+  echo "[smart-home] 重置本地数据库 smart_home.db ..."
+  rm -f smart_home.db smart_home.db-shm smart_home.db-wal
+fi
 
 # ---------- 1. Python 虚拟环境与依赖 ----------
 if [ ! -d .venv ]; then
@@ -47,6 +66,7 @@ export SIMULATOR_BASE_URL="${SIMULATOR_BASE_URL:-http://127.0.0.1:${SIM_PORT}}"
 export BACKEND_BASE_URL="${BACKEND_BASE_URL:-http://127.0.0.1:${BACKEND_PORT}}"
 export SIM_REPORT_INTERVAL_SECONDS="${SIM_REPORT_INTERVAL_SECONDS:-5}"
 export SIM_REPORT_ENABLED="${SIM_REPORT_ENABLED:-1}"
+export REQUIRE_AUTH="${REQUIRE_AUTH:-true}"
 
 # ---------- 2. 后端与模拟器 ----------
 BACKEND_PID=""

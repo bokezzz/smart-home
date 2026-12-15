@@ -5,7 +5,12 @@ from __future__ import annotations
 from typing import Any
 import httpx
 
-from backend.control.gateway import DeviceGateway, DeviceOfflineError, DeviceTimeoutError
+from backend.control.gateway import (
+    DeviceGateway,
+    DeviceNotRegisteredError,
+    DeviceOfflineError,
+    DeviceTimeoutError,
+)
 from backend.models.schemas import DeviceCommandRequest
 
 
@@ -21,6 +26,8 @@ class HttpSimulatorGateway(DeviceGateway):
         url = f"/sim/devices/{cmd.deviceId}/execute"
         try:
             resp = await self._client.post(url, json=cmd.model_dump())
+            if resp.status_code == 404:
+                raise DeviceNotRegisteredError(cmd.deviceId)
             if resp.status_code == 503:
                 raise DeviceOfflineError(f"设备 {cmd.deviceId} 离线 (HTTP 503)")
             resp.raise_for_status()
@@ -29,6 +36,48 @@ class HttpSimulatorGateway(DeviceGateway):
             raise DeviceTimeoutError(f"设备 {cmd.deviceId} 指令执行超时: {exc}") from exc
         except (httpx.ConnectError, httpx.NetworkError) as exc:
             raise DeviceOfflineError(f"设备 {cmd.deviceId} 连接不可达: {exc}") from exc
+
+    async def sync_device(self, device: dict[str, Any]) -> bool:
+        return await self.sync_all_devices([device])
+
+    async def sync_all_devices(self, devices: list[dict[str, Any]]) -> bool:
+        if not devices:
+            return True
+        payload = {
+            "devices": [
+                {
+                    "device_id": str(d.get("device_id") or ""),
+                    "type_id": str(d.get("type_id") or ""),
+                    "room_id": d.get("room_id"),
+                    "rated_power_w": float(d.get("rated_power_w", 0.0) or 0.0),
+                    "capabilities": d.get("capabilities") or [],
+                    "state": d.get("state") or {},
+                }
+                for d in devices
+                if d.get("device_id")
+            ]
+        }
+        try:
+            resp = await self._client.post("/sim/devices/sync", json=payload)
+            return resp.status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    async def remove_device(self, device_id: str) -> bool:
+        try:
+            resp = await self._client.delete(f"/sim/devices/{device_id}")
+            return resp.status_code in {200, 404}
+        except httpx.HTTPError:
+            return False
+
+    async def get_device_state(self, device_id: str) -> dict[str, Any] | None:
+        try:
+            resp = await self._client.get(f"/sim/devices/{device_id}")
+            if resp.status_code != 200:
+                return None
+            return resp.json()
+        except httpx.HTTPError:
+            return None
 
     async def close(self) -> None:
         await self._client.aclose()

@@ -3,6 +3,10 @@
 #   powershell -ExecutionPolicy Bypass -File start.ps1
 #   $env:SEED_MODE = "empty"; .\start.ps1      # 空白环境
 #   $env:SKIP_FRONTEND = "1"; .\start.ps1      # 仅启动后端与模拟器
+param(
+  [switch]$Empty,
+  [switch]$Reset
+)
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -11,6 +15,14 @@ Set-Location $Root
 $BackendPort = if ($env:BACKEND_PORT) { $env:BACKEND_PORT } else { "8000" }
 $SimPort = if ($env:SIM_PORT) { $env:SIM_PORT } else { "8001" }
 $FrontendPort = if ($env:FRONTEND_PORT) { $env:FRONTEND_PORT } else { "5173" }
+
+if ($Empty) { $env:SEED_MODE = "empty" }
+if (-not $env:SEED_MODE) { $env:SEED_MODE = "demo" }
+if ($Reset) {
+  Write-Host "[smart-home] 重置本地数据库 smart_home.db ..."
+  Remove-Item (Join-Path $Root "smart_home.db"), (Join-Path $Root "smart_home.db-shm"), (Join-Path $Root "smart_home.db-wal") -ErrorAction SilentlyContinue
+}
+if (-not $env:REQUIRE_AUTH) { $env:REQUIRE_AUTH = "true" }
 
 # ---------- 1. Python 虚拟环境与依赖 ----------
 $VenvPython = Join-Path $Root ".venv\Scripts\python.exe"

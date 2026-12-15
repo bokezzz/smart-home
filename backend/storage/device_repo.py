@@ -22,7 +22,7 @@ from typing import Any
 _DEVICE_SELECT = """
     SELECT d.device_id, d.furniture_id, d.room_id, d.type_id, d.name, d.circuit,
            d.online, d.current_power_w, d.state_json, d.last_seen_at, d.updated_at,
-           t.rated_power_w, t.is_high_power, t.capabilities_json
+           t.rated_power_w, t.is_high_power, t.power_priority, t.capabilities_json
       FROM devices d
       JOIN furniture_types t ON t.type_id = d.type_id
 """
@@ -362,6 +362,7 @@ class SQLiteDeviceStateRepository(DeviceStateRepository):
             "online": bool(row["online"]),
             "rated_power_w": _to_float(row["rated_power_w"]) or 0.0,
             "is_high_power": bool(row["is_high_power"]),
+            "power_priority": _to_int(row["power_priority"]) if row["power_priority"] is not None else 5,
             "current_power_w": _to_float(row["current_power_w"]) or 0.0,
             "state": _loads(row["state_json"]),
             "capabilities": _loads_list(row["capabilities_json"]),
@@ -400,7 +401,7 @@ DEFAULT_ADAPTIVE_CONFIG: dict[str, Any] = {
     "rules": {},
 }
 DEFAULT_POWER_SAFETY_CONFIG: dict[str, Any] = {
-    "config_id": "power-safety-default",
+    "config_id": "default",
     "max_total_power_w": 8000.0,
     "warn_ratio": 0.8,
     "high_power_threshold_w": 1000.0,
@@ -441,6 +442,7 @@ class SQLiteRuleConfigRepository(RuleConfigRepository):
             "use_dynamic_thermal": bool(config.get("use_dynamic_thermal", False)),
             "auto_stagger_high_power": bool(config.get("auto_stagger_high_power", False)),
             "is_sleep_mode": bool(config.get("is_sleep_mode", False)),
+            "condition": config.get("condition"),
             "updated_at": row["updated_at"],
         }
 
@@ -466,7 +468,7 @@ class SQLiteRuleConfigRepository(RuleConfigRepository):
         if not isinstance(config, dict):
             config = {
                 key: scene_data[key]
-                for key in ("actions", "use_dynamic_thermal", "auto_stagger_high_power", "is_sleep_mode")
+                for key in ("actions", "use_dynamic_thermal", "auto_stagger_high_power", "is_sleep_mode", "condition")
                 if key in scene_data
             }
         config.setdefault("actions", [])
@@ -565,7 +567,7 @@ class SQLiteRuleConfigRepository(RuleConfigRepository):
         if not isinstance(circuit_limits, dict):
             circuit_limits = current.get("circuit_limits", {})
         merged["circuit_limits"] = {str(k): float(v) for k, v in circuit_limits.items()}
-        config_id = str(config.get("config_id") or current.get("config_id") or "power-safety-default")
+        config_id = str(config.get("config_id") or current.get("config_id") or "default")
         now = utc_now_iso()
         self._conn.execute(
             """

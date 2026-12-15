@@ -282,10 +282,13 @@ class CommandDispatcher:
         if not isinstance(returned_state, dict):
             returned_state = {}
         merged_state = {**existing_state, **returned_state}
-        if merged_state.get("power") is False:
-            merged_state["power_w"] = 0.0
-        elif "power_w" not in merged_state:
-            merged_state["power_w"] = float((device or {}).get("current_power_w") or 0.0)
+        if self.device_repo is not None:
+            # 仅在有本地持久化时做 power_w 归一化；无持久化时保持网关原始状态，
+            # 避免把 Mock 网关缺失的 power_w 误写成 0（状态回写由执行协调器统一负责）。
+            if merged_state.get("power") is False:
+                merged_state["power_w"] = 0.0
+            elif "power_w" not in merged_state:
+                merged_state["power_w"] = float((device or {}).get("current_power_w") or 0.0)
 
         updated: dict[str, Any] | None = None
         if self.device_repo is not None:

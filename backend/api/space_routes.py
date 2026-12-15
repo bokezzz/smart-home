@@ -15,11 +15,48 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
+from backend.api.auth_routes import verify_request_token
+from backend.control.gateway import DeviceGateway
 from backend.models.schemas import ApiResponse
+from backend.storage.device_repo import DeviceStateRepository
 from backend.storage.floorplan_repo import FloorplanRepository
 from backend.storage.furniture_repo import FurnitureRepository
 
-router = APIRouter(prefix="/api", tags=["space-and-furniture"])
+router = APIRouter(prefix="/api", tags=["space-and-furniture"], dependencies=[Depends(verify_request_token)])
+
+
+def _get_gateway(request: Request) -> DeviceGateway | None:
+    return getattr(request.app.state, "gateway", None)
+
+
+def _get_device_repo(request: Request) -> DeviceStateRepository | None:
+    return getattr(request.app.state, "device_repo", None)
+
+
+async def _sync_devices_to_gateway(request: Request, device_ids: list[str]) -> bool:
+    """将数据库新写入/更新的智能设备经控制层网关幂等同步至设备层（Repository 绝不发 HTTP）。"""
+    gateway = _get_gateway(request)
+    device_repo = _get_device_repo(request)
+    if gateway is None or device_repo is None or not device_ids:
+        return True
+    devices = [d for dev_id in device_ids if (d := device_repo.get_device(dev_id)) is not None]
+    if not devices:
+        return True
+    ok = await gateway.sync_all_devices(devices)
+    if not ok:
+        # 同步失败时不伪造在线成功，标记设备离线以便前端准确显示并触发后续自动重同步恢复
+        for dev in devices:
+            device_repo.update_device_state(str(dev["device_id"]), {}, online=False, source="sync_failed")
+    return ok
+
+
+async def _remove_devices_from_gateway(request: Request, device_ids: list[str]) -> None:
+    gateway = _get_gateway(request)
+    if gateway is None:
+        return
+    for dev_id in device_ids:
+        if dev_id:
+            await gateway.remove_device(dev_id)
 
 
 def _get_floorplan_repo(request: Request) -> FloorplanRepository:
@@ -75,11 +112,29 @@ def get_floorplan(repo: FloorplanRepository = Depends(_get_floorplan_repo)) -> A
 
 
 @router.put("/floorplan", response_model=ApiResponse[dict[str, Any]])
-def save_floorplan(
+async def save_floorplan(
     payload: dict[str, Any],
+    request: Request,
     repo: FloorplanRepository = Depends(_get_floorplan_repo),
+    furn_repo: FurnitureRepository = Depends(_get_furniture_repo),
 ) -> ApiResponse[dict[str, Any]]:
-    return ApiResponse(data=repo.save_floorplan(payload))
+    # 先记录将要删除的家具对应 device_id，事务提交后同步注销模拟器侧设备
+    before_furn = {f["furniture_id"]: f.get("device_id") for f in furn_repo.list_furniture()}
+    before_dev_ids = {d for d in before_furn.values() if d}
+    try:
+        saved = repo.save_floorplan(payload)
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        return ApiResponse(code=4001, message=str(exc), data=None)
+
+    after_dev_ids = {f.get("device_id") for f in saved.get("furniture", []) if f.get("device_id")}
+    added_dev_ids = sorted(after_dev_ids - before_dev_ids)
+    removed_dev_ids = sorted(before_dev_ids - after_dev_ids)
+    await _remove_devices_from_gateway(request, removed_dev_ids)
+    synced = await _sync_devices_to_gateway(request, added_dev_ids)
+    if not synced:
+        saved = repo.get_floorplan()
+        saved["sync_warning"] = "新设备已入库，但模拟器暂不可达，将在控制时自动重试同步"
+    return ApiResponse(data=saved)
 
 
 @router.get("/rooms", response_model=ApiResponse[list[dict[str, Any]]])
@@ -93,6 +148,20 @@ def create_room(
     repo: FloorplanRepository = Depends(_get_floorplan_repo),
 ) -> ApiResponse[dict[str, Any]]:
     return ApiResponse(data=repo.create_room(payload.model_dump()))
+
+
+@router.delete("/rooms/{room_id}", response_model=ApiResponse[dict[str, bool]])
+def delete_room(
+    room_id: str,
+    repo: FloorplanRepository = Depends(_get_floorplan_repo),
+) -> ApiResponse[dict[str, bool]]:
+    try:
+        deleted = repo.delete_room(room_id)
+    except ValueError as exc:
+        return ApiResponse(code=4001, message=str(exc), data=None)
+    if not deleted:
+        return ApiResponse(code=4040, message=f"未找到房间: {room_id}", data=None)
+    return ApiResponse(data={"deleted": True})
 
 
 @router.get("/furniture", response_model=ApiResponse[list[dict[str, Any]]])
@@ -126,11 +195,13 @@ def export_furniture(
     )
 
 
-@router.post("/furniture/import", response_model=ApiResponse[dict[str, int]])
-def import_furniture(
+@router.post("/furniture/import", response_model=ApiResponse[dict[str, Any]])
+async def import_furniture(
     payload: FurnitureImportPayload,
+    request: Request,
     repo: FurnitureRepository = Depends(_get_furniture_repo),
-) -> ApiResponse[dict[str, int]]:
+) -> ApiResponse[dict[str, Any]]:
+    before_dev_ids = {f.get("device_id") for f in repo.list_furniture() if f.get("device_id")}
     try:
         if payload.items is not None:
             parsed_items = payload.items
@@ -147,41 +218,61 @@ def import_furniture(
             return ApiResponse(code=4001, message="请提供 items 或 content 导入数据", data=None)
 
         imported = repo.bulk_create_furniture(parsed_items)
-        return ApiResponse(data={"imported": imported})
+        after_dev_ids = {f.get("device_id") for f in repo.list_furniture() if f.get("device_id")}
+        new_dev_ids = sorted(after_dev_ids - before_dev_ids)
+        synced = await _sync_devices_to_gateway(request, new_dev_ids)
+        return ApiResponse(data={"imported": imported, "synced_devices": len(new_dev_ids), "gateway_synced": synced})
     except (json.JSONDecodeError, ValueError, KeyError, sqlite3.IntegrityError) as exc:
         return ApiResponse(code=4001, message=f"导入数据格式非法或存在重复/无效外键: {exc}", data=None)
 
 
 @router.post("/furniture", response_model=ApiResponse[dict[str, Any]])
-def create_furniture(
+async def create_furniture(
     payload: FurnitureCreatePayload,
+    request: Request,
     repo: FurnitureRepository = Depends(_get_furniture_repo),
 ) -> ApiResponse[dict[str, Any]]:
     try:
         created = repo.create_furniture(payload.model_dump(exclude_none=True))
-        return ApiResponse(data=created)
     except (ValueError, sqlite3.IntegrityError) as exc:
         return ApiResponse(code=4001, message=str(exc), data=None)
+    dev_id = created.get("device_id")
+    if dev_id:
+        synced = await _sync_devices_to_gateway(request, [str(dev_id)])
+        if not synced:
+            created = repo.get_furniture(str(created["furniture_id"])) or created
+            created["sync_warning"] = "设备已入库，模拟器暂未同步，控制时将自动重试同步"
+    return ApiResponse(data=created)
 
 
 @router.put("/furniture/{furniture_id}", response_model=ApiResponse[dict[str, Any]])
-def update_furniture(
+async def update_furniture(
     furniture_id: str,
     payload: FurnitureUpdatePayload,
+    request: Request,
     repo: FurnitureRepository = Depends(_get_furniture_repo),
 ) -> ApiResponse[dict[str, Any]]:
     updated = repo.update_furniture(furniture_id, payload.model_dump(exclude_unset=True))
     if updated is None:
         return ApiResponse(code=4040, message=f"未找到家具: {furniture_id}", data=None)
+    if updated.get("device_id"):
+        await _sync_devices_to_gateway(request, [str(updated["device_id"])])
     return ApiResponse(data=updated)
 
 
 @router.delete("/furniture/{furniture_id}", response_model=ApiResponse[dict[str, bool]])
-def delete_furniture(
+async def delete_furniture(
     furniture_id: str,
+    request: Request,
     repo: FurnitureRepository = Depends(_get_furniture_repo),
 ) -> ApiResponse[dict[str, bool]]:
+    existing = repo.get_furniture(furniture_id)
+    if existing is None:
+        return ApiResponse(code=4040, message=f"未找到家具: {furniture_id}", data=None)
+    dev_id = existing.get("device_id")
     deleted = repo.delete_furniture(furniture_id)
     if not deleted:
         return ApiResponse(code=4040, message=f"未找到家具: {furniture_id}", data=None)
+    if dev_id:
+        await _remove_devices_from_gateway(request, [str(dev_id)])
     return ApiResponse(data={"deleted": True})

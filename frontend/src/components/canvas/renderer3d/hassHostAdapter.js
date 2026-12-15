@@ -243,7 +243,10 @@ export function createNeonHostController({
             }
             const { floorplan, typesById } = getSnapshot();
             const diff = diffNeonBuildingChanges(msg.building, floorplan, typesById);
-            await onSaveFloorplan?.(diff);
+            const saved = await onSaveFloorplan?.(diff);
+            if (!saved) {
+              throw { code: "save_failed", message: "空间布局保存未成功，已保留当前编辑内容" };
+            }
             revision += 1;
             notifyBuilding("main");
             return { revision };

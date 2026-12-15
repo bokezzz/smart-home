@@ -15,6 +15,17 @@ import {
   toEntityId,
 } from "./modelCatalog.js";
 
+function computePolygonArea(points) {
+  if (!Array.isArray(points) || points.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    sum += Number(x1 || 0) * Number(y2 || 0) - Number(x2 || 0) * Number(y1 || 0);
+  }
+  return Number((Math.abs(sum) / 2).toFixed(2));
+}
+
 function getRoomBounds(points) {
   if (!Array.isArray(points) || points.length === 0) return { minX: 0, minZ: 0, maxX: 6, maxZ: 5 };
   const xs = points.map((p) => Number(p[0] || 0));
@@ -230,14 +241,15 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
     });
   }
 
-  const savedOpenings = Array.isArray(structure.np3d_openings) ? structure.np3d_openings : null;
+  const hasExplicitOpenings = Array.isArray(structure.np3d_openings);
+  const savedOpenings = hasExplicitOpenings ? structure.np3d_openings : null;
   const savedFreeWalls = Array.isArray(structure.np3d_walls) ? structure.np3d_walls : [];
-  const openings =
-    savedOpenings && savedOpenings.length > 0
-      ? savedOpenings
-      : rawRooms.length > 0
-      ? deriveAutoOpenings(npRooms, minX, minZ, maxX, maxZ)
-      : [];
+  // 严格区分“从未配置门窗（自动推导）”与“用户显式清空门窗（空数组不再自动补回）”
+  const openings = hasExplicitOpenings
+    ? savedOpenings
+    : rawRooms.length > 0
+    ? deriveAutoOpenings(npRooms, minX, minZ, maxX, maxZ)
+    : [];
 
   const spanX = Math.max(4, maxX - minX);
   const spanZ = Math.max(4, maxZ - minZ);
@@ -295,17 +307,21 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
     .filter((r) => r.id !== "room-canvas-base")
     .map((r) => {
       const pts = (r.points || []).map((p) => [Number(Number(p[0] || 0).toFixed(2)), Number(Number(p[1] || 0).toFixed(2))]);
-      const b = getRoomBounds(pts);
-      const approxArea = Number(((b.maxX - b.minX) * (b.maxZ - b.minZ)).toFixed(1));
+      const polyArea = computePolygonArea(pts);
       const matched = prevRooms.find((pr) => pr.room_id === r.id);
       return {
         room_id: r.id,
         floor_id: "floor-1",
         name: r.name || matched?.name || "房间",
-        area: approxArea > 0 ? approxArea : matched?.area || 12.0,
+        area: polyArea > 0 ? polyArea : matched?.area || 12.0,
         polygon: pts,
       };
     });
+
+  const nextRoomIdSet = new Set(rooms.map((r) => r.room_id));
+  const toDeleteRoomIds = prevRooms
+    .map((pr) => pr.room_id)
+    .filter((rid) => rid && !nextRoomIdSet.has(rid));
 
   const derivedWalls = [];
   let wIdx = 1;
@@ -427,5 +443,5 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
     furniture: updatedExistingFurniture,
   };
 
-  return { floorplanPayload, toCreate, toDeleteIds };
+  return { floorplanPayload, toCreate, toDeleteIds, toDeleteRoomIds };
 }

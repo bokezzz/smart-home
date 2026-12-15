@@ -273,6 +273,29 @@ async def report_env(
             },
         )
 
+    # P1-01：有效环境上报后自动评估并执行 E1 自适应规则（复用统一并发准入与执行协调器）
+    adaptive_summary: dict[str, Any] | None = None
+    try:
+        from backend.api.strategy_routes import (
+            _get_adaptive_engine,
+            get_execution_service,
+            get_rule_repo,
+            run_adaptive_for_rooms,
+        )
+
+        exec_svc = get_execution_service(request)
+        if exec_svc is not None:
+            adaptive_summary = await run_adaptive_for_rooms(
+                engine=_get_adaptive_engine(request),
+                exec_svc=exec_svc,
+                device_repo=repo,
+                rule_repo=get_rule_repo(request),
+                room_ids=accepted,
+                dry_run=False,
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("环境上报后自动执行 E1 自适应跳过: %s", exc)
+
     return ApiResponse(
         data={
             "accepted": accepted,
@@ -280,6 +303,7 @@ async def report_env(
             "season": latest["season"],
             "outdoor_temp": latest["outdoor_temp"],
             "stale": False,
+            "adaptive": adaptive_summary,
         }
     )
 
