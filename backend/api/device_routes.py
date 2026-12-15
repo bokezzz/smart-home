@@ -11,7 +11,12 @@ from backend.api.auth_routes import verify_request_token
 from backend.control.dispatcher import CommandDispatcher
 from backend.control.execution_service import DeviceExecutionService
 from backend.control.ws_manager import WSManager
-from backend.models.schemas import ApiResponse, DeviceCommandRequest
+from backend.models.schemas import (
+    ApiResponse,
+    CapabilityMeta,
+    DeviceCommandRequest,
+    PowerSafetyConfig,
+)
 from backend.storage.device_repo import DeviceStateRepository, RuleConfigRepository
 from backend.storage.device_repo_sqlite import SQLiteDeviceStateRepository, SQLiteRuleConfigRepository
 from backend.storage.device_type_repo import DeviceTypeRepository, SQLiteDeviceTypeRepository

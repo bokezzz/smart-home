@@ -24,24 +24,59 @@ class AuthRepository(ABC):
         """按 user_id 获取当前登录用户信息。"""
 
 
+_SCRYPT_N = 2**14
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_DKLEN = 32
+_SCRYPT_MAXMEM = 64 * 1024 * 1024
+
+
 def hash_password(password: str, *, salt: str | None = None) -> str:
-    """使用 PBKDF2-HMAC-SHA256 生成加盐口令哈希。"""
-    salt_hex = salt or secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_hex.encode("utf-8"), 100_000)
-    return f"pbkdf2_sha256${salt_hex}${digest.hex()}"
+    """使用标准库 ``hashlib.scrypt`` 生成加盐口令哈希（``scrypt$salt$hash``）。"""
+    salt_bytes = bytes.fromhex(salt) if salt else secrets.token_bytes(16)
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt_bytes,
+        n=_SCRYPT_N,
+        r=_SCRYPT_R,
+        p=_SCRYPT_P,
+        dklen=_SCRYPT_DKLEN,
+        maxmem=_SCRYPT_MAXMEM,
+    )
+    return f"scrypt${salt_bytes.hex()}${derived.hex()}"
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
     if not stored_hash:
         return False
-    parts = stored_hash.split("$")
+    stored = str(stored_hash)
+    parts = stored.split("$")
+    if len(parts) == 3 and parts[0] == "scrypt":
+        try:
+            salt = bytes.fromhex(parts[1])
+            expected = bytes.fromhex(parts[2])
+            derived = hashlib.scrypt(
+                password.encode("utf-8"),
+                salt=salt,
+                n=_SCRYPT_N,
+                r=_SCRYPT_R,
+                p=_SCRYPT_P,
+                dklen=len(expected),
+                maxmem=_SCRYPT_MAXMEM,
+            )
+        except ValueError:
+            return False
+        return hmac.compare_digest(derived, expected)
     if len(parts) == 3 and parts[0] == "pbkdf2_sha256":
-        expected = hash_password(password, salt=parts[1])
-        return hmac.compare_digest(expected, stored_hash)
-    if len(stored_hash) == 64 and all(c in "0123456789abcdefABCDEF" for c in stored_hash):
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), parts[1].encode("utf-8"), 100_000
+        )
+        expected = f"pbkdf2_sha256${parts[1]}${digest.hex()}"
+        return hmac.compare_digest(expected, stored)
+    if len(stored) == 64 and all(c in "0123456789abcdefABCDEF" for c in stored):
         sha256_hex = hashlib.sha256(password.encode("utf-8")).hexdigest()
-        return hmac.compare_digest(sha256_hex, stored_hash.lower())
-    return hmac.compare_digest(password, stored_hash)
+        return hmac.compare_digest(sha256_hex, stored.lower())
+    return False
 
 
 def issue_token(user_id: str, username: str, secret: str, *, ttl_seconds: int = 86_400 * 7) -> str:
@@ -86,7 +121,7 @@ class SQLiteAuthRepository(AuthRepository):
         conn: sqlite3.Connection,
         *,
         default_username: str = "home",
-        default_password: str = "home1234",
+        default_password: str = "home123",
     ) -> None:
         self._conn = conn
         self._ensure_default_account(default_username, default_password)

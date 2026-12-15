@@ -1,52 +1,68 @@
-# 智能家居系统（v3.0 用电安全聚焦版）三服务本地容器编排
-# 启动演示环境：docker compose up
-# 启动空白环境：SEED_MODE=empty docker compose up
+# Smart Home 容器编排（归属：组员 1）
+# 一键启动：后端(8000, 单 worker) + 独立模拟器(8001) + 前端(5173)
+#   docker compose up --build
+#   SEED_MODE=empty docker compose up --build   # 空白环境
+#
+# 说明：
+# - SQLite 数据落在命名卷 smart_home_data，容器重启不丢数据；
+# - 所有敏感配置从宿主机 .env（参考 .env.example）注入，不写死在镜像中；
+# - 显式 --workers 1：设备级锁、WS 连接与手动接管窗口均为进程内状态，禁止多 worker。
 
 services:
-  simulator:
-    image: python:3.12-slim
-    working_dir: /app
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite:////data/smart_home.db
+      SEED_MODE: ${SEED_MODE:-demo}
+      DEVICE_ADAPTER: http_simulator
+      SIMULATOR_BASE_URL: http://simulator:8001
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-change-in-env}
+      AUTH_TOKEN_TTL_MINUTES: "480"
+      REQUIRE_AUTH: "true"
+      DEFAULT_HOME_USERNAME: home
+      DEFAULT_HOME_PASSWORD: home123
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+      COMMAND_TIMEOUT_SECONDS: "3.0"
+      COMMAND_MAX_RETRIES: "1"
+      COMMAND_LOCK_WAIT_SECONDS: "1.0"
+      HEARTBEAT_OFFLINE_TIMEOUT_SECONDS: "30"
+      HEARTBEAT_WATCH_INTERVAL_SECONDS: "10"
+      MANUAL_OVERRIDE_MINUTES: "30"
     volumes:
-      - .:/app
+      - smart_home_data:/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      - simulator
+
+  simulator:
+    build:
+      context: .
+      dockerfile: docker/simulator.Dockerfile
+    restart: unless-stopped
     environment:
       BACKEND_BASE_URL: http://backend:8000
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
       SIM_REPORT_INTERVAL_SECONDS: "5"
-    command: >
-      sh -c "pip install --no-cache-dir -r simulator/requirements.txt &&
-             uvicorn simulator.main:app --host 0.0.0.0 --port 8001"
+      SIM_REPORT_ENABLED: "1"
     ports:
       - "8001:8001"
 
-  backend:
-    image: python:3.12-slim
-    working_dir: /app
-    volumes:
-      - .:/app
-    depends_on:
-      - simulator
-    environment:
-      DATABASE_URL: sqlite:///./smart_home.db
-      SEED_MODE: ${SEED_MODE:-demo}
-      DEVICE_ADAPTER: http_simulator
-      SIMULATOR_BASE_URL: http://simulator:8001
-      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
-    command: >
-      sh -c "pip install --no-cache-dir -r backend/requirements.txt &&
-             uvicorn backend.main:app --host 0.0.0.0 --port 8000"
-    ports:
-      - "8000:8000"
-
   frontend:
-    image: node:20-alpine
-    working_dir: /app/frontend
-    volumes:
-      - .:/app
-    depends_on:
-      - backend
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    restart: unless-stopped
     environment:
       VITE_API_TARGET: http://backend:8000
-    command: >
-      sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
     ports:
       - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  smart_home_data:

@@ -11,6 +11,7 @@ from typing import AsyncIterator
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.api.auth_routes import router as auth_router
 from backend.api.device_routes import router as device_router
@@ -18,6 +19,7 @@ from backend.api.internal_routes import router as internal_router
 from backend.api.space_routes import router as space_router
 from backend.api.strategy_routes import router as strategy_router
 from backend.config import settings
+from backend.control.auth import extract_bearer_token, verify_access_token
 from backend.control.dispatcher import CommandDispatcher
 from backend.control.execution_service import DeviceExecutionService
 from backend.control.gateway import DeviceGateway, MockDeviceGateway
@@ -26,7 +28,7 @@ from backend.control.http_gateway import HttpSimulatorGateway
 from backend.control.validator import CommandValidator
 from backend.control.ws_manager import WSManager
 from backend.models.schemas import ApiResponse
-from backend.storage.auth_repo import SQLiteAuthRepository, verify_token
+from backend.storage.auth_repo import SQLiteAuthRepository
 from backend.storage.database import create_sqlite_connection, init_database
 from backend.storage.device_repo_sqlite import SQLiteDeviceStateRepository, SQLiteRuleConfigRepository
 from backend.storage.device_type_repo import SQLiteDeviceTypeRepository
@@ -34,6 +36,10 @@ from backend.storage.floorplan_repo import SQLiteFloorplanRepository
 from backend.storage.furniture_repo import SQLiteFurnitureRepository
 from backend.strategy.adaptive_engine import AdaptiveEngine
 from backend.strategy.safety_guard import PowerSafetyGuard
+
+#: 无需 Bearer Token 的业务路径（登录本身与健康检查）；内部上报由 X-Internal-Token 单独保护
+_PUBLIC_API_PATHS = frozenset({"/api/auth/login", "/api/health"})
+_INTERNAL_PREFIX = "/api/internal/"
 
 
 def _build_gateway() -> DeviceGateway:
@@ -106,7 +112,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     validator = CommandValidator()
     dispatcher = CommandDispatcher(gateway=gateway, validator=validator)
     ws_manager = WSManager()
-    heartbeat_monitor = HeartbeatMonitor()
+    heartbeat_monitor = HeartbeatMonitor(
+        offline_timeout_seconds=settings.heartbeat_offline_timeout_seconds
+    )
     adaptive_engine = AdaptiveEngine(override_minutes=settings.manual_override_minutes)
     power_safety_guard = PowerSafetyGuard()
     execution_service = DeviceExecutionService(
@@ -142,7 +150,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         with suppress(Exception):
             await gateway.sync_all_devices(device_repo.list_devices())
 
-    watchdog_task = asyncio.create_task(_heartbeat_watchdog(heartbeat_monitor, ws_manager, db_conn))
+    watchdog_task = asyncio.create_task(
+        _heartbeat_watchdog(
+            heartbeat_monitor,
+            ws_manager,
+            db_conn,
+            interval_seconds=settings.heartbeat_watch_interval_seconds,
+        )
+    )
     try:
         yield
     finally:
@@ -154,6 +169,29 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title=settings.app_name, version="3.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    """统一 Bearer Token 鉴权（登录、健康检查、内部上报除外），失败返回 4010 信封。"""
+    path = request.url.path
+    is_protected = (
+        path.startswith("/api/")
+        and path not in _PUBLIC_API_PATHS
+        and not path.startswith(_INTERNAL_PREFIX)
+    )
+    if request.method != "OPTIONS" and is_protected and settings.require_auth:
+        payload = verify_access_token(extract_bearer_token(request.headers.get("Authorization")))
+        if payload is None:
+            return JSONResponse(
+                status_code=401,
+                content={"code": 4010, "message": "未登录或 Token 失效", "data": None},
+            )
+        request.state.user = payload
+    return await call_next(request)
+
+
+# 注意顺序：CORS 最后加入（成为最外层），确保未登录的 401 响应同样携带跨域头
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -212,7 +250,7 @@ async def health_check(request: Request) -> ApiResponse[dict]:
 async def ws_state_endpoint(ws: WebSocket) -> None:
     token = ws.query_params.get("token")
     if token:
-        if verify_token(token, settings.auth_secret) is None:
+        if verify_access_token(token) is None:
             await ws.close(code=4401)
             return
     elif settings.require_auth:

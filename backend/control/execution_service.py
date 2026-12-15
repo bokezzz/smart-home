@@ -171,6 +171,12 @@ class DeviceExecutionService:
                 all_devices = self._merge_pending_devices(device_repo.list_devices())
                 check = self.power_guard.check_startup(device, all_devices, power_cfg, now=check_now)
                 if not check.allowed:
+                    device_repo.record_command_failure(
+                        cmd.deviceId,
+                        request_id=cmd.requestId,
+                        error=check.reason,
+                        source="command_failed",
+                    )
                     if self.ws_manager is not None:
                         await self.ws_manager.broadcast(
                             "power_overload_alert",
@@ -231,6 +237,12 @@ class DeviceExecutionService:
 
         # 4. 释放预占，成功时持久化单一数据源并广播，失败时回滚启动时间戳
         if result.status != "success":
+            device_repo.record_command_failure(
+                cmd.deviceId,
+                request_id=cmd.requestId,
+                error=result.error or "指令执行失败",
+                source="command_failed",
+            )
             if reserved:
                 async with self._admission_lock:
                     self._pending_startups.pop(cmd.deviceId, None)

@@ -18,11 +18,11 @@ v2.1 新架构在顶层分层（展示层 → 策略层 → 控制层 → 设备
 | R04 | **P0** | 缺少统一依赖装配与生命周期管理 | 组员 1 | `backend/main.py` | [x] 已完成 |
 | R05 | **P1** | 动态温控春秋分支回落错误且阈值写死 | 组员 2 | `backend/strategy/thermal_policy.py`, `tests/unit/test_core_skeleton.py` | [ ] 待处理 |
 | R06 | **P1** | 高危护栏忽略结构化意图、令牌无 TTL/归属 | 组员 2 | `backend/strategy/safety_guard.py` | [ ] 待处理 |
-| R07 | **P1** | CORS 冲突、WS 无鉴权及内部上报未隔离 | 组员 1 + 组员 2 | `backend/main.py`, `ws_manager.py`, `config.py`, `internal_routes.py` | [ ] 待处理 |
+| R07 | **P1** | CORS 冲突、WS 无鉴权及内部上报未隔离 | 组员 1 + 组员 2 | `backend/main.py`, `ws_manager.py`, `config.py`, `internal_routes.py` | [x] 已完成 |
 | R08 | **P1** | 家具仓储层混入 JSON/CSV 格式编解码 | 组长 | `backend/storage/furniture_repo.py` | [ ] 待处理 |
 | R09 | **P2** | 模拟器主动上报、调参接口与物理反馈缺失 | 组员 2 | `simulator/main.py`, `env_engine.py`, `device_engine.py` | [ ] 待处理 |
-| R10 | **P2** | 参数校验缺项与 `requestId` 幂等未落地 | 组员 1 + 组员 2 | `backend/control/validator.py`, `simulator/main.py` | [ ] 待处理 |
-| R11 | **P2** | 缺 `.env.example`、单 worker 约束与前端骨架 | 组员 1 + 组长 | `requirements.txt`, `docker-compose.yml`, `start.sh`, `frontend/` | [ ] 待处理 |
+| R10 | **P2** | 参数校验缺项与 `requestId` 幂等未落地 | 组员 1 + 组员 2 | `backend/control/validator.py`, `simulator/main.py` | [x] 已完成 |
+| R11 | **P2** | 缺 `.env.example`、单 worker 约束与前端骨架 | 组员 1 + 组长 | `requirements.txt`, `docker-compose.yml`, `start.sh`, `frontend/` | [x] 已完成 |
 
 ---
 
@@ -138,8 +138,8 @@ v2.1 新架构在顶层分层（展示层 → 策略层 → 控制层 → 设备
 - **涉及文件**：`backend/control/validator.py`、`simulator/main.py`
 - **现状问题**：`CommandValidator` 未校验 `string` 类型、`NaN`/`inf` 数值及 `step` 步长；`requestId` 尚未在模拟器端做幂等去重。
 - **修复步骤**：
-  - [ ] `CommandValidator` 补齐 `data_type == "string"` 类型判断、`math.isfinite(value)` 校验与可选 `step` 校验。
-  - [ ] 模拟器维护固定容量（如 500 条）的 `requestId` 执行缓存，重复 `requestId` 直接返回上次结果。
+  - [x] `CommandValidator` 补齐 `data_type == "string"` 类型判断、`math.isfinite(value)` 校验与可选 `step` 校验。
+  - [x] 模拟器维护固定容量（如 500 条）的 `requestId` 执行缓存，重复 `requestId` 直接返回上次结果。
 - **验收标准**：传入 `NaN` 或非法类型被校验拦截；相同 `requestId` 重发两次不重复改动设备状态。
 
 ### R11. 补齐工程化配置、依赖选型与前端基础骨架
@@ -147,10 +147,10 @@ v2.1 新架构在顶层分层（展示层 → 策略层 → 控制层 → 设备
 - **涉及文件**：`backend/requirements.txt`、`docker-compose.yml`、`start.sh`、`.env.example`、`frontend/`
 - **现状问题**：缺少 `.env.example`；鉴权密码哈希与 Token 库未明确；部署脚本未锁定单 worker；`frontend/` 尚未初始化构建与代理配置。
 - **修复步骤**：
-  - [ ] 仓库根目录新增 `.env.example`，列全 `DATABASE_URL`、`DEVICE_ADAPTER`、`SIMULATOR_BASE_URL`、`AUTH_SECRET`、`INTERNAL_API_TOKEN`、`CORS_ORIGINS`、`LLM_API_BASE`、`LLM_API_KEY`、`LLM_MODEL`。
-  - [ ] 在 `backend/requirements.txt` 明确密码哈希与 JWT 依赖（或统一约定标准库 `hashlib.scrypt` + `hmac` 方案）。
-  - [ ] 在 `start.sh` 与 `docker-compose.yml` 中显式以 `--workers 1` 启动后端，保护内存态锁、WS 连接与接管窗口。
-  - [ ] 在 `frontend/` 初始化前端工程配置（`package.json`、开发服务器 `/api` 与 `/ws/state` 反向代理），明确 `frontend-library/` 3D 能力的组件化封装方式。
+  - [x] 仓库根目录新增 `.env.example`，列全 `DATABASE_URL`、`DEVICE_ADAPTER`、`SIMULATOR_BASE_URL`、`AUTH_SECRET`、`INTERNAL_API_TOKEN`、`CORS_ORIGINS`、鉴权与指令超时等变量（v3.0 已移除 LLM 依赖，不再列 LLM_*）。
+  - [x] 在 `backend/requirements.txt` 明确采用标准库 `hashlib.scrypt` + `hmac` 方案（不引入额外密码/JWT 依赖）。
+  - [x] 在 `start.sh` 与 `docker-compose.yml` 中显式以 `--workers 1` 启动后端，保护内存态锁、WS 连接与接管窗口。
+  - [x] 在 `frontend/` 初始化前端工程配置（`package.json`、开发服务器 `/api` 与 `/ws/state` 反向代理），明确 `frontend-library/` 3D 能力的组件化封装方式。
 - **验收标准**：按 `.env.example` 复制 `.env` 后，一键脚本可拉起后端（8000）、模拟器（8001）与前端服务，联调链路畅通。
 
 ---

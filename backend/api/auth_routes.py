@@ -70,7 +70,12 @@ async def login(
     user = auth_repo.verify_user(payload.username.strip(), payload.password)
     if user is None:
         return ApiResponse(code=4010, message="账号或口令错误", data=None)
-    token = issue_token(user["user_id"], user["username"], settings.auth_secret)
+    token = issue_token(
+        user["user_id"],
+        user["username"],
+        settings.auth_secret,
+        ttl_seconds=settings.auth_token_ttl_minutes * 60,
+    )
     return ApiResponse(data={"token": token, "user": user})
 
 

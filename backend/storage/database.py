@@ -8,7 +8,8 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / "sql" / "schema.sql"
+SQL_DIR = Path(__file__).resolve().parents[2] / "sql"
+SCHEMA_PATH = SQL_DIR / "schema.sql"
 
 
 def resolve_sqlite_path(database_url: str) -> str:
@@ -38,3 +39,25 @@ def init_database(conn: sqlite3.Connection, schema_path: Path = SCHEMA_PATH) -> 
     if schema_path.exists():
         conn.executescript(schema_path.read_text(encoding="utf-8"))
         conn.commit()
+
+
+def seed_database(conn: sqlite3.Connection, seed_mode: str = "demo") -> bool:
+    """空库首次启动时装载演示/空白种子数据。
+
+    仅当 ``users`` 表为空时执行，避免每次重启重复灌入日志数据；对应
+    ``sql/seed_demo.sql``（完整演示住宅）与 ``sql/seed_empty.sql``（空白环境）。
+    返回是否实际执行了种子脚本。
+    """
+    if not seed_mode or seed_mode == "none":
+        return False
+    if seed_mode not in {"demo", "empty"}:
+        raise ValueError(f"不支持的 SEED_MODE: {seed_mode}")
+    users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    if int(users) > 0:
+        return False
+    seed_path = SQL_DIR / f"seed_{seed_mode}.sql"
+    if not seed_path.exists():
+        return False
+    conn.executescript(seed_path.read_text(encoding="utf-8"))
+    conn.commit()
+    return True

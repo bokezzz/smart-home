@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Generic, Literal, TypeVar
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 T = TypeVar("T")
 
@@ -25,6 +25,20 @@ class CapabilityMeta(BaseModel):
     step: float | None = None
     unit: str | None = None
     options: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _validate_metadata(self) -> "CapabilityMeta":
+        """F2 异常流程 E1：数值型能力必须声明合法范围，枚举型必须声明选项。"""
+        if self.data_type == "number":
+            if self.min is None or self.max is None:
+                raise ValueError(f"数值型能力 {self.key} 必须同时声明 min 与 max")
+            if self.min >= self.max:
+                raise ValueError(f"数值型能力 {self.key} 的范围非法：min 必须小于 max")
+            if self.step is not None and self.step <= 0:
+                raise ValueError(f"数值型能力 {self.key} 的 step 必须大于 0")
+        if self.data_type == "enum" and not self.options:
+            raise ValueError(f"枚举型能力 {self.key} 必须声明 options")
+        return self
 
 
 class FurnitureTypeSchema(BaseModel):
