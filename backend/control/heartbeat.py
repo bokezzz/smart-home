@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 PHYSICAL_BOUNDS: dict[str, tuple[float, float]] = {
-    "temp": (-30.0, 60.0),
+    "temp": (-20.0, 60.0),
     "humidity": (0.0, 100.0),
-    "illuminance": (0.0, 100000.0),
+    "illuminance": (0.0, 2000.0),
 }
 
 
