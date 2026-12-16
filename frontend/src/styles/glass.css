@@ -337,6 +337,9 @@ body,
   pointer-events: none;
   transform: translate3d(28px, 0, 0) scale(0.97);
   transform-origin: top right;
+  will-change: transform, opacity;
+  contain: layout style;
+  isolation: isolate;
   transition: transform 300ms var(--glass-ease), opacity 220ms ease;
 }
 

@@ -357,6 +357,7 @@ export class Floorplan3dPanel extends LitElement {
     this._mode = mode;
     if (mode === "extensions") this.printOpened();
     countView(mode);
+    window.dispatchEvent(new CustomEvent("neonplan3d-mode-change", { detail: { mode } }));
   }
 
   private onRoomTap(e: CustomEvent<{ floorId: string; roomId: string | null }>): void {

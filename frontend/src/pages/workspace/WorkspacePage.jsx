@@ -42,6 +42,7 @@ function formatSceneActionText(capability, value) {
 
 export function WorkspacePage() {
   const view3dRef = useRef(null);
+  const drawerRef = useRef(null);
   const hadWsDisconnectRef = useRef(false);
   const switchingPresetRef = useRef(false);
   const lastSelfSwitchRef = useRef({ presetId: null, at: 0 });
@@ -378,11 +379,18 @@ export function WorkspacePage() {
     }, 150);
   }, []);
 
+  const handleViewportPointerDownCapture = (event) => {
+    if (!drawerOpen || event.button !== 0) return;
+    if (drawerRef.current?.contains(event.target)) return;
+    if (event.target?.closest?.("[data-drawer-toggle]")) return;
+    setDrawerOpen(false);
+  };
+
   const smartItems = (floorplan?.furniture || []).filter((f) => f.device_id);
   const dockScenes = scenes.slice(0, 3);
 
   return (
-    <div className="sh-viewport">
+    <div className="sh-viewport" onPointerDownCapture={handleViewportPointerDownCapture}>
       {/* 一体化 3D 实景房屋与内置“空间布局” 2D 编辑器 */}
       <NeonPlan3DView
         ref={view3dRef}
@@ -520,6 +528,7 @@ export function WorkspacePage() {
           </button>
           <button
             className={`sh-dock-btn ${drawerOpen ? "active" : ""}`}
+            data-drawer-toggle
             onClick={() => setDrawerOpen((v) => !v)}
           >
             {drawerOpen ? "收起控制" : `电器控制 (${smartItems.length})`}
@@ -535,7 +544,7 @@ export function WorkspacePage() {
       )}
 
       {/* 右侧平滑滑出液态玻璃抽屉（v3.0 直接控电器 + 历史功率曲线 + E1 环境接管） */}
-      <aside className={`sh-drawer ${drawerOpen ? "sh-open" : ""}`}>
+      <aside ref={drawerRef} className={`sh-drawer ${drawerOpen ? "sh-open" : ""}`}>
         <div className="sh-head">
           <h3>{selectedItem ? selectedItem.name : "电器控制与环境看板"}</h3>
           <button className="sh-close" onClick={() => setDrawerOpen(false)} title="收起抽屉">

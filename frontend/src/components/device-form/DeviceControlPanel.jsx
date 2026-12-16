@@ -125,6 +125,7 @@ export function DeviceControlPanel({
                       <label>{cap.label}</label>
                       <button
                         className={`pill-btn ${curVal ? "active" : ""}`}
+                        style={{ minWidth: 74, textAlign: "center" }}
                         disabled={!online || isBusy}
                         onClick={() => onSendCommand(selectedItem.device_id, cap.key, !curVal)}
                       >

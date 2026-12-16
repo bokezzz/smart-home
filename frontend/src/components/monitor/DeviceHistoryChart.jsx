@@ -12,10 +12,11 @@ export function DeviceHistoryChart({ deviceId, refreshKey = null }) {
   useEffect(() => {
     if (!deviceId) {
       setLogs([]);
+      setStatus("idle");
       return;
     }
     let cancelled = false;
-    setStatus("loading");
+    setStatus((prev) => (prev === "ready" ? "ready" : "loading"));
     apiClient
       .getDeviceLogs(deviceId, 30)
       .then((res) => {
@@ -26,8 +27,7 @@ export function DeviceHistoryChart({ deviceId, refreshKey = null }) {
       })
       .catch(() => {
         if (!cancelled) {
-          setLogs([]);
-          setStatus("unavailable");
+          setStatus((prev) => (prev === "ready" ? "ready" : "unavailable"));
         }
       });
     return () => {

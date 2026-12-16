@@ -1015,6 +1015,7 @@ export class FloorplanViewer {
     this.applyHouseLines();
     this.applyTargets(!animate);
     this.applyHighlight();
+    this.updateSmartGhost();
     this.fit(animate ? 700 : 0);
   }
 
@@ -5440,16 +5441,17 @@ export class FloorplanViewer {
     const lines = new LineBuffer();
     const amber = new Color(0.96, 0.62, 0.04);
     const green = new Color(0.09, 0.64, 0.29);
-    let at: FloorView | undefined;
+    let hasAny = false;
     for (const fv of this.floors) {
-      if (fv.o < 0.05) continue;
-      at ??= fv;
+      if (fv.o < 0.05 || this.otherFloor(fv)) continue;
+      hasAny = true;
+      const floorY = fv.floor.elevation + fv.y;
       for (const f of fv.floor.furniture) {
         if (!isElectric(f.type)) continue;
-        this.ghostBox(lines, fv, f, amber);
+        this.ghostBox(lines, fv, f, amber, floorY);
       }
       for (const pl of fv.floor.placements) {
-        const y = pl.y ?? 1.2;
+        const y = (pl.y ?? 1.2) + floorY;
         const r = 0.22;
         const x = pl.x;
         const z = pl.z;
@@ -5472,28 +5474,28 @@ export class FloorplanViewer {
         }
       }
     }
-    if (!at) return;
+    if (!hasAny) return;
     this.smartGhost = new LineSegments(lines.geometry(), new LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.9 }));
-    this.smartGhost.position.y = at.floor.elevation + at.y;
+    this.smartGhost.position.y = 0;
     this.smartGhost.renderOrder = 19;
     this.scene.add(this.smartGhost);
   }
 
   /** The wireframe box of one piece (its front edge brighter at floor level). */
-  private ghostBox(lines: LineBuffer, fv: FloorView, f: Furniture, color: Color): void {
+  private ghostBox(lines: LineBuffer, fv: FloorView, f: Furniture, color: Color, yOffset = 0): void {
     const x = this.grab?.id === f.id ? this.grab.x : f.x;
     const z = this.grab?.id === f.id ? this.grab.z : f.z;
     const H = fv.floor.height;
     // a spot lowered by hand stands at its height above the floor like a wall item
     const hanging = ["lamp_ceiling", "lamp_downlight", "lamp_spot", "lamp_panel", "lamp_pendant", "lamp_fan"].includes(f.type) && f.mount_y == null;
     const h = Math.max(0.1, f.type === "lamp_pendant" ? 0.3 : f.h);
-    const y0 = packItem(f.type) || f.type === "lamp_wall" || f.type === "led_strip"
+    const y0 = yOffset + (packItem(f.type) || f.type === "lamp_wall" || f.type === "led_strip"
       ? mountBase(fv.floor, f)
       : hanging
         ? f.type === "lamp_pendant"
           ? H - f.h - 0.1
           : H - h
-        : mountBase(fv.floor, f);
+        : mountBase(fv.floor, f));
     const a = f.rotation * DEG;
     const c = Math.cos(a);
     const sn = Math.sin(a);

@@ -1114,23 +1114,8 @@ export class Fp3dEditor extends LitElement {
     const d = this.device;
     if (f) {
       const wallItem = canLift(f);
-      const num = (key: "w" | "d" | "h", label: string, min = 0.05) => html`<label class="fp3d-3d-size" title=${this.t(`size_${key}` as I18nKey)}
-        >${label}
-        <input
-          type=${this.unit === "imperial" ? "text" : "number"}
-          inputmode="decimal"
-          step="0.05"
-          min=${min}
-          .value=${this.unit === "imperial" ? formatImperial(f[key]) : String(Math.round(f[key] * 100) / 100)}
-          @change=${(e: Event) => {
-            const v = this.readLen((e.target as HTMLInputElement).value);
-            if (v !== null && v >= min) this.updateFurniture({ [key]: Math.round(v * 1000) / 1000 });
-          }}
-        />
-      </label>`;
       return html`<div class="fp3d-3d-bar">
         <span>${furnitureName(this.hass, f.type)}</span>
-        ${num("w", this.t("size_short_w"))} ${num("d", this.t("size_short_d"))} ${num("h", this.t("size_short_h"))}
         ${wallItem
           ? html`<label class="fp3d-3d-size" title=${this.t("mount_height")}
               >↕
@@ -12452,9 +12437,6 @@ export class Fp3dEditor extends LitElement {
           </select></label
         >
         ${this.len(this.t("x"), f.x, (v) => this.updateFurniture({ x: v }))} ${this.len(this.t("z"), f.z, (v) => this.updateFurniture({ z: v }))}
-        ${this.len(this.t(f.type === "led_strip" ? "strip_length" : "width"), f.w, (v) => this.updateFurniture({ w: Math.max(0.01, v) }), 0.01, 0.01)}
-        ${this.len(this.t("depth"), f.d, (v) => this.updateFurniture({ d: Math.max(0.01, v) }), 0.01, 0.01)}
-        ${this.len(this.t(f.type === "led_strip" ? "strip_thickness" : "height_m"), f.h, (v) => this.updateFurniture({ h: Math.max(0.005, v) }), 0.01, 0)}
         ${this.num(this.t("rotation"), f.rotation, (v) => this.updateFurniture({ rotation: ((v % 360) + 360) % 360 }), 1)}
         ${isLamp(f.type)
           ? nothing
@@ -15509,15 +15491,20 @@ export class Fp3dEditor extends LitElement {
       .fp3d-editor {
         position: relative;
         display: grid;
-        grid-template-columns: 1fr var(--fp3d-side-w, 336px);
+        grid-template-columns: 1fr;
         height: 100%;
         min-height: 0;
       }
       .fp3d-editor:has(> .fp3d-side-strip) {
-        grid-template-columns: 1fr 52px;
+        grid-template-columns: 1fr;
       }
       .fp3d-side-strip {
-        padding: 66px 6px 12px;
+        position: absolute;
+        top: 64px;
+        right: 14px;
+        bottom: auto !important;
+        width: auto !important;
+        padding: 4px;
         gap: 8px;
         align-items: center;
         background: transparent;
@@ -15525,6 +15512,7 @@ export class Fp3dEditor extends LitElement {
         box-shadow: none;
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
+        z-index: 30;
       }
       .fp3d-strip-btn {
         width: 38px;
@@ -16166,14 +16154,20 @@ export class Fp3dEditor extends LitElement {
       .fp3d-side-grip:hover {
         background: linear-gradient(90deg, rgba(29, 29, 31, 0.14), transparent);
       }
-      .fp3d-side {
-        margin: 64px 14px 16px 6px;
+      .fp3d-side:not(.fp3d-side-strip) {
+        position: absolute;
+        top: 64px;
+        right: 14px;
+        bottom: 16px;
+        width: min(var(--fp3d-side-w, 336px), 42%);
+        margin: 0;
+        z-index: 30;
         border-radius: 22px;
         border: 1px solid rgba(255, 255, 255, 0.82);
-        background: rgba(255, 255, 255, 0.68);
+        background: rgba(255, 255, 255, 0.72);
         -webkit-backdrop-filter: saturate(180%) blur(26px);
         backdrop-filter: saturate(180%) blur(26px);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 16px 44px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.04);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 16px 44px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
         overflow: hidden;
         padding: 0;
         display: flex;
@@ -16931,10 +16925,11 @@ export class Fp3dEditor extends LitElement {
       /* the grip's containing block; the overlay keeps its absolute position (#658: "position: relative" on
          every side bar made the unpinned bar a third grid cell, which pushed the plan and the 3D pane aside) */
       .fp3d-side:not(.fp3d-side-overlay) {
-        position: relative;
-        z-index: 7;
+        z-index: 30;
       }
-      .fp3d-narrow .fp3d-side {
+      .fp3d-narrow .fp3d-side:not(.fp3d-side-strip) {
+        position: static;
+        width: auto;
         border-left: none;
         border-top: 1px solid var(--fp3d-line);
       }
