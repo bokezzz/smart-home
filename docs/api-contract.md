@@ -47,6 +47,8 @@
 - `GET /api/rooms`：获取房间列表。
 - `POST /api/rooms`：新建房间（`floor_id`、`name`、`area`、`polygon`）。
 - `DELETE /api/rooms/{room_id}`：删除空房间；房间内仍有家具或设备时返回 `code=4001`（提示先移除/迁移），避免误删资产。
+- `GET /api/floorplan/presets`：获取三套直连后端数据库的精装示例房屋列表（`demo-120` 120㎡ 现代三室两厅、`demo-240` 240㎡ 云端大平层、`demo-320` 320㎡ 双层独栋别墅），返回 `preset_id`、`floorplan_id`、`name`、`floors`、`rooms`、`device_count` 与 `active` 状态。
+- `POST /api/floorplan/presets/{preset_id}/activate`：在单次事务中切换当前活跃示例房屋（保留用户账号与类型库），自动注销旧设备并同步新设备与新房间列表至模拟器，随后广播 `floorplan_preset_switched` 事件。
 
 ---
 
@@ -283,10 +285,12 @@
    - `POST http://localhost:8000/api/internal/devices/{id}/report`：设备状态/实时功率/在线心跳；状态越界或非有限数值返回 `code=4001/4040`，成功回写单一数据源并广播 `device_state_updated`；
    - `POST http://localhost:8000/api/internal/env/report`：环境读数；越界读数整条丢弃（`code=5003`），成功落库、广播 `env_updated`，并自动评估/执行 E1 规则（响应 `data.adaptive`）；
    - 两者均需请求头 `X-Internal-Token`（缺失/错误返回 HTTP 403）。
-3. **设备同步与核对**：
+3. **设备、房间同步与核对**：
    - `POST http://localhost:8001/sim/devices/sync`：请求 `{ "devices": [{ "device_id", "type_id", "room_id", "rated_power_w", "capabilities", "state" }] }`，幂等注册/同步设备并返回 `{ "synced": [...], "count": n }`；
+   - `POST http://localhost:8001/sim/rooms/sync`：请求 `{ "room_ids": ["..."] }`，按后端当前活跃户型同步模拟环境引擎的房间列表（用于多户型切换与重启恢复对齐）；
    - `DELETE http://localhost:8001/sim/devices/{id}`：删除家具/设备时幂等注销设备；
-   - `GET http://localhost:8001/sim/devices/{id}`：返回设备当前真实状态（用于指令超时后的核对）。
+   - `GET http://localhost:8001/sim/devices/{id}`：返回设备当前真实状态（用于指令超时后的核对）；
+   - `GET http://localhost:8001/sim/env/snapshot` / `GET http://localhost:8001/sim/health`：查询模拟器当前环境快照与进程健康状态。
 4. **演示与故障注入控制接口（模拟器 `8001` 提供）**：
    - `POST http://localhost:8001/sim/env/override`：手动设置季节、室外温度或某房间温湿度/光照/人体存在。
    - `POST http://localhost:8001/sim/faults`：注入或清除故障（`device_id`、`fault_type`: `"none" | "offline_503" | "timeout" | "dirty_sensor"`）。
@@ -310,7 +314,7 @@
 }
 ```
 
-- 支持的事件类型：`device_state_updated`、`env_updated`、`scene_executed`、`adaptive_override_changed`、`adaptive_config_changed`、`power_config_changed`、`device_offline_alert`、`power_overload_alert`。
+- 支持的事件类型：`device_state_updated`、`env_updated`、`scene_executed`、`adaptive_override_changed`、`adaptive_config_changed`、`power_config_changed`、`floorplan_preset_switched`、`device_offline_alert`、`power_overload_alert`。
 - 典型载荷：
   - `device_state_updated`：`{ deviceId, online, current_power_w, state, updated_at }`
   - `power_overload_alert`：`{ deviceId, reason, suggested_delay_ms, projected_total_power_w, projected_circuit_power_w, conflict_devices }`

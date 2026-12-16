@@ -350,8 +350,11 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
   const prevFurn = prevFloorplan?.furniture || [];
   const prevById = new Map(prevFurn.map((f) => [f.furniture_id, f]));
 
-  const rooms = floors.flatMap((fl) =>
-    (fl.rooms || [])
+  const rooms = [];
+  const roomsByFloor = new Map();
+  for (const fl of floors) {
+    const fId = fl.id || "floor-1";
+    const flRooms = (fl.rooms || [])
       .filter((r) => r.id !== "room-canvas-base")
       .map((r) => {
         const pts = (r.points || []).map((p) => [Number(Number(p[0] || 0).toFixed(2)), Number(Number(p[1] || 0).toFixed(2))]);
@@ -359,16 +362,22 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
         const matched = prevRooms.find((pr) => pr.room_id === r.id);
         return {
           room_id: r.id,
-          floor_id: fl.id || matched?.floor_id || "floor-1",
+          floor_id: fId || matched?.floor_id || "floor-1",
           name: r.name || matched?.name || "房间",
           area: polyArea > 0 ? polyArea : matched?.area || 12.0,
           polygon: pts,
         };
-      })
-  );
+      });
+    rooms.push(...flRooms);
+    roomsByFloor.set(fId, flRooms);
+  }
 
-  const allFloorFurniture = floors.flatMap((fl) => fl.furniture || []);
-  const allFloorPlacements = floors.flatMap((fl) => fl.placements || []);
+  const allFloorFurnitureWithFloor = floors.flatMap((fl) =>
+    (fl.furniture || []).map((item) => ({ item, floorId: fl.id || "floor-1" }))
+  );
+  const allFloorPlacementsWithFloor = floors.flatMap((fl) =>
+    (fl.placements || []).map((pl) => ({ pl, floorId: fl.id || "floor-1" }))
+  );
 
   const nextRoomIdSet = new Set(rooms.map((r) => r.room_id));
   const toDeleteRoomIds = prevRooms
@@ -404,11 +413,12 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
   const toCreate = [];
   const seenExistingModelIds = new Set();
 
-  for (const f of allFloorFurniture) {
+  for (const { item: f, floorId } of allFloorFurnitureWithFloor) {
     const x = Number(Number(f.x || 0).toFixed(2));
     const y = Number(Number(f.z || 0).toFixed(2));
     const rotation = Number(f.rotation || 0);
-    const roomId = matchRoomIdForPoint(x, y, rooms);
+    const floorRooms = roomsByFloor.get(floorId) || rooms;
+    const roomId = matchRoomIdForPoint(x, y, floorRooms);
     const existing = prevById.get(f.id);
 
     if (existing) {
@@ -452,21 +462,23 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
     }
   }
 
-  // 同步纯 placement 类设备（空调/窗帘/传感器）的新坐标，并保留不被误删
-  const placementByEntity = new Map(allFloorPlacements.map((pl) => [pl.entity_id, pl]));
+  // 同步纯 placement 类设备（空调/窗帘/传感器）的新坐标，并按楼层匹配房间不被误删或错层
+  const placementByEntity = new Map(allFloorPlacementsWithFloor.map((entry) => [entry.pl.entity_id, entry]));
   const toDeleteIds = [];
 
   for (const oldItem of prevFurn) {
     const spec = resolve3DSpec(oldItem.type_id, typesById[oldItem.type_id], oldItem.extra);
     if (spec.asPlacement && !spec.model) {
       const entityId = oldItem.device_id ? toEntityId(spec.domain, oldItem.device_id) : null;
-      const movedPl = entityId ? placementByEntity.get(entityId) : null;
+      const movedEntry = entityId ? placementByEntity.get(entityId) : null;
+      const movedPl = movedEntry?.pl || null;
       const nx = movedPl ? Number(Number(movedPl.x).toFixed(2)) : oldItem.x;
       const ny = movedPl ? Number(Number(movedPl.z).toFixed(2)) : oldItem.y;
+      const plFloorRooms = movedEntry ? roomsByFloor.get(movedEntry.floorId) || rooms : rooms;
       updatedExistingFurniture.push({
         furniture_id: oldItem.furniture_id,
         type_id: oldItem.type_id,
-        room_id: matchRoomIdForPoint(nx, ny, rooms) || oldItem.room_id || null,
+        room_id: matchRoomIdForPoint(nx, ny, plFloorRooms) || oldItem.room_id || null,
         name: oldItem.name,
         x: nx,
         y: ny,
@@ -481,15 +493,15 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
 
   const floorplanPayload = {
     floorplan_id: prevFloorplan?.floorplan_id,
-    name: floor.name || prevFloorplan?.name || "家庭空间平面图",
+    name: prevFloorplan?.name || floor.name || "家庭空间平面图",
     structure: {
       ...(prevFloorplan?.structure || {}),
       unit: "m",
       width: maxW,
       depth: maxD,
       walls: derivedWalls.length > 0 ? derivedWalls : prevFloorplan?.structure?.walls || [],
-      np3d_walls: floor.walls || [],
-      np3d_openings: floor.openings || [],
+      np3d_walls: floors.flatMap((fl) => fl.walls || []),
+      np3d_openings: floors.flatMap((fl) => fl.openings || []),
     },
     rooms,
     furniture: updatedExistingFurniture,

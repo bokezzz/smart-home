@@ -112,3 +112,44 @@ test("切换多楼层户型：start_view.target 为 {x,y,z} 对象且正确拆�
   assert.equal(Number.isFinite(target.y), true);
   assert.equal(Number.isFinite(target.z), true);
 });
+
+test("双层别墅保存：保留二层门窗且二层家具归属二层房间（不掉到同坐标的一层）", () => {
+  const prev = {
+    floorplan_id: "fp-villa-320",
+    name: "320㎡ 双层独栋别墅",
+    rooms: [
+      { room_id: "r1", floor_id: "floor-1", name: "一层客厅", area: 48, polygon: [[0, 0], [8, 0], [8, 6], [0, 6]] },
+      { room_id: "r2", floor_id: "floor-2", name: "二层主卧", area: 48, polygon: [[0, 0], [8, 0], [8, 6], [0, 6]] },
+    ],
+    furniture: [
+      { furniture_id: "f1-sofa", type_id: "sofa_3seat", room_id: "r1", name: "一层沙发", x: 3, y: 3, z: 0, rotation: 0 },
+      { furniture_id: "f2-bed", type_id: "bed_queen", room_id: "r2", name: "二层大床", x: 3, y: 3, z: 0, rotation: 0 },
+    ],
+  };
+  const building = {
+    floors: [
+      {
+        id: "floor-1",
+        name: "一层",
+        rooms: [{ id: "r1", name: "一层客厅", points: [[0, 0], [8, 0], [8, 6], [0, 6]] }],
+        walls: [],
+        openings: [{ id: "op-f1", room_id: "r1", edge: 0, offset: 4, width: 1.5, type: "window" }],
+        furniture: [{ id: "f1-sofa", type: "sofa_l", x: 3, z: 3, rotation: 0 }],
+        placements: [],
+      },
+      {
+        id: "floor-2",
+        name: "二层",
+        rooms: [{ id: "r2", name: "二层主卧", points: [[0, 0], [8, 0], [8, 6], [0, 6]] }],
+        walls: [],
+        openings: [{ id: "op-f2", room_id: "r2", edge: 2, offset: 4, width: 1.8, type: "window" }],
+        furniture: [{ id: "f2-bed", type: "bed", x: 3.2, z: 3.1, rotation: 0 }],
+        placements: [],
+      },
+    ],
+  };
+  const diff = diffNeonBuildingChanges(building, prev);
+  assert.equal(diff.floorplanPayload.structure.np3d_openings.length, 2, "一二层门窗必须全部保留");
+  const f2Bed = diff.floorplanPayload.furniture.find((item) => item.furniture_id === "f2-bed");
+  assert.equal(f2Bed.room_id, "r2", "二层家具必须保持归属二层房间 r2，不可被一层 r1 抢走");
+});
