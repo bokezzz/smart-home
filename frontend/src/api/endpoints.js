@@ -6,6 +6,8 @@ export const API_ENDPOINTS = {
   login: "/api/auth/login",
   me: "/api/auth/me",
   floorplan: "/api/floorplan",
+  floorplanPresets: "/api/floorplan/presets",
+  activateFloorplanPreset: (id) => `/api/floorplan/presets/${encodeURIComponent(id)}/activate`,
   rooms: "/api/rooms",
   furnitureTypes: "/api/furniture-types",
   furniture: "/api/furniture",

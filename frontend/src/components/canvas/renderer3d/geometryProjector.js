@@ -148,41 +148,156 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
   const rawRooms = floorplan?.rooms || [];
   const rawFurniture = floorplan?.furniture || [];
 
-  const npRooms =
+  // 按 floor_id 自动分组，同时支持单层住宅与双层独栋别墅
+  const floorIds =
     rawRooms.length > 0
-      ? rawRooms.map((r) => ({
-          id: r.room_id,
-          name: r.name,
-          area_id: r.room_id,
-          points: (r.polygon || []).map((pt) => [Number(pt[0] || 0), Number(pt[1] || 0)]),
-          floor_material: resolveFloorMaterial(r.name),
-        }))
-      : [
-          {
-            id: "room-canvas-base",
-            name: "待规划空间（点击右上角「空间布局」开始建图）",
-            area_id: "room-canvas-base",
-            points: [
-              [0, 0],
-              [Number(structure.width || 12), 0],
-              [Number(structure.width || 12), Number(structure.depth || 10)],
-              [0, Number(structure.depth || 10)],
-            ],
-            floor_material: "oak",
-          },
-        ];
+      ? Array.from(new Set(rawRooms.map((r) => r.floor_id || "floor-1"))).sort()
+      : ["floor-1"];
+  const roomFloorMap = new Map(rawRooms.map((r) => [r.room_id, r.floor_id || "floor-1"]));
+  const floorNames = { "floor-1": "一层", "floor-2": "二层", "floor-3": "三层" };
 
   let minX = Infinity;
   let minZ = Infinity;
   let maxX = -Infinity;
   let maxZ = -Infinity;
-  for (const r of npRooms) {
-    const b = getRoomBounds(r.points);
-    minX = Math.min(minX, b.minX);
-    minZ = Math.min(minZ, b.minZ);
-    maxX = Math.max(maxX, b.maxX);
-    maxZ = Math.max(maxZ, b.maxZ);
-  }
+  const entityToDeviceMap = {};
+  const entityToFurnitureMap = {};
+  const hasExplicitOpenings = Array.isArray(structure.np3d_openings);
+  const savedOpenings = hasExplicitOpenings ? structure.np3d_openings : null;
+  const savedFreeWalls = Array.isArray(structure.np3d_walls) ? structure.np3d_walls : [];
+
+  const floors = floorIds.map((fId, fIdx) => {
+    const floorRawRooms = rawRooms.filter((r) => (r.floor_id || "floor-1") === fId);
+    const npRooms =
+      floorRawRooms.length > 0
+        ? floorRawRooms.map((r) => ({
+            id: r.room_id,
+            name: r.name,
+            area_id: r.room_id,
+            points: (r.polygon || []).map((pt) => [Number(pt[0] || 0), Number(pt[1] || 0)]),
+            floor_material: resolveFloorMaterial(r.name),
+          }))
+        : [
+            {
+              id: "room-canvas-base",
+              name: "待规划空间（点击右上角「空间布局」开始建图）",
+              area_id: "room-canvas-base",
+              points: [
+                [0, 0],
+                [Number(structure.width || 12), 0],
+                [Number(structure.width || 12), Number(structure.depth || 10)],
+                [0, Number(structure.depth || 10)],
+              ],
+              floor_material: "oak",
+            },
+          ];
+
+    let fMinX = Infinity;
+    let fMinZ = Infinity;
+    let fMaxX = -Infinity;
+    let fMaxZ = -Infinity;
+    for (const r of npRooms) {
+      const b = getRoomBounds(r.points);
+      fMinX = Math.min(fMinX, b.minX);
+      fMinZ = Math.min(fMinZ, b.minZ);
+      fMaxX = Math.max(fMaxX, b.maxX);
+      fMaxZ = Math.max(fMaxZ, b.maxZ);
+    }
+    if (!Number.isFinite(fMinX)) {
+      fMinX = 0;
+      fMinZ = 0;
+      fMaxX = Number(structure.width || 12);
+      fMaxZ = Number(structure.depth || 10);
+    }
+    minX = Math.min(minX, fMinX);
+    minZ = Math.min(minZ, fMinZ);
+    maxX = Math.max(maxX, fMaxX);
+    maxZ = Math.max(maxZ, fMaxZ);
+
+    const npFurniture = [];
+    const npPlacements = [];
+    const floorFurn = rawFurniture.filter((it) => (roomFloorMap.get(it.room_id) || "floor-1") === fId);
+
+    for (const item of floorFurn) {
+      const typeMeta = typesById[item.type_id] || null;
+      const spec = resolve3DSpec(item.type_id, typeMeta, item.extra);
+      const entityId = item.device_id ? toEntityId(spec.domain, item.device_id) : null;
+
+      if (entityId) {
+        entityToDeviceMap[entityId] = item.device_id;
+        entityToFurnitureMap[entityId] = item.furniture_id;
+      }
+
+      if (spec.model) {
+        npFurniture.push({
+          id: item.furniture_id,
+          type: spec.model,
+          x: Number(item.x || 0),
+          z: Number(item.y || 0),
+          w: spec.w,
+          d: spec.d,
+          h: spec.h,
+          rotation: Number(item.rotation || 0),
+          variant: item.extra?.variant ?? null,
+          ...(entityId ? { entity: entityId } : {}),
+        });
+      }
+
+      if (spec.asPlacement && entityId) {
+        const defaultY =
+          item.type_id === "env_sensor"
+            ? 1.14
+            : item.type_id === "induction_cooker"
+            ? 0.92
+            : item.type_id === "water_heater"
+            ? 1.35
+            : item.type_id === "curtain_motor"
+            ? 2.25
+            : Number(item.z) > 0
+            ? Number(item.z)
+            : null;
+        npPlacements.push({
+          entity_id: entityId,
+          x: Number(item.x || 0),
+          z: Number(item.y || 0),
+          y: defaultY,
+        });
+      }
+    }
+
+    const floorRoomIdSet = new Set(npRooms.map((r) => r.id));
+    const rawFloorOpenings = hasExplicitOpenings
+      ? savedOpenings.filter((op) => !op?.room_id || floorRoomIdSet.has(op.room_id))
+      : floorRawRooms.length > 0
+      ? deriveAutoOpenings(npRooms, fMinX, fMinZ, fMaxX, fMaxZ)
+      : [];
+    const curtainByRoom = new Map();
+    for (const item of floorFurn) {
+      if (item.type_id === "curtain_motor" && item.device_id && item.room_id && !curtainByRoom.has(item.room_id)) {
+        curtainByRoom.set(item.room_id, toEntityId("cover", item.device_id));
+      }
+    }
+    const floorOpenings = rawFloorOpenings.map((op) =>
+      op?.type === "window" && !op.cover && curtainByRoom.has(op.room_id)
+        ? { ...op, cover: curtainByRoom.get(op.room_id) }
+        : op
+    );
+
+    return {
+      id: fId,
+      name: floorIds.length > 1 ? floorNames[fId] || `${fIdx + 1}层` : floorplan?.name || "家庭空间平面图",
+      elevation: Number((fIdx * 2.85).toFixed(2)),
+      height: 2.8,
+      cut_height: 1.25,
+      rooms: npRooms,
+      walls: fIdx === 0 ? savedFreeWalls : [],
+      openings: floorOpenings,
+      furniture: npFurniture,
+      placements: npPlacements,
+      background: null,
+    };
+  });
+
   if (!Number.isFinite(minX)) {
     minX = 0;
     minZ = 0;
@@ -190,70 +305,9 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
     maxZ = Number(structure.depth || 10);
   }
 
-  const npFurniture = [];
-  const npPlacements = [];
-  const entityToDeviceMap = {};
-  const entityToFurnitureMap = {};
-
-  for (const item of rawFurniture) {
-    const typeMeta = typesById[item.type_id] || null;
-    const spec = resolve3DSpec(item.type_id, typeMeta, item.extra);
-    const entityId = item.device_id ? toEntityId(spec.domain, item.device_id) : null;
-
-    if (entityId) {
-      entityToDeviceMap[entityId] = item.device_id;
-      entityToFurnitureMap[entityId] = item.furniture_id;
-    }
-
-    if (spec.model) {
-      npFurniture.push({
-        id: item.furniture_id,
-        type: spec.model,
-        x: Number(item.x || 0),
-        z: Number(item.y || 0),
-        w: spec.w,
-        d: spec.d,
-        h: spec.h,
-        rotation: Number(item.rotation || 0),
-        variant: item.extra?.variant ?? null,
-        ...(entityId ? { entity: entityId } : {}),
-      });
-    }
-
-    if (spec.asPlacement && entityId) {
-      npPlacements.push({
-        entity_id: entityId,
-        x: Number(item.x || 0),
-        z: Number(item.y || 0),
-        y: null,
-      });
-    }
-  }
-
-  for (const r of rawRooms) {
-    const b = getRoomBounds(r.polygon);
-    const tempEntity = `sensor.${String(r.room_id).replace(/[^a-zA-Z0-9_]/g, "_")}_temp`;
-    npPlacements.push({
-      entity_id: tempEntity,
-      x: Number(((b.minX + b.maxX) / 2).toFixed(2)),
-      z: Number(((b.minZ + b.maxZ) / 2).toFixed(2)),
-      y: null,
-    });
-  }
-
-  const hasExplicitOpenings = Array.isArray(structure.np3d_openings);
-  const savedOpenings = hasExplicitOpenings ? structure.np3d_openings : null;
-  const savedFreeWalls = Array.isArray(structure.np3d_walls) ? structure.np3d_walls : [];
-  // 严格区分“从未配置门窗（自动推导）”与“用户显式清空门窗（空数组不再自动补回）”
-  const openings = hasExplicitOpenings
-    ? savedOpenings
-    : rawRooms.length > 0
-    ? deriveAutoOpenings(npRooms, minX, minZ, maxX, maxZ)
-    : [];
-
   const spanX = Math.max(4, maxX - minX);
   const spanZ = Math.max(4, maxZ - minZ);
-  const radius = Number((Math.max(spanX, spanZ) * 1.32).toFixed(2));
+  const radius = Number((Math.max(spanX, spanZ) * (floorIds.length > 1 ? 1.48 : 1.32)).toFixed(2));
 
   const building = {
     version: 1,
@@ -265,27 +319,17 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
       sun_shadow: false,
       roof: { type: "none" },
       start_view: {
-        target: [Number(((minX + maxX) / 2).toFixed(2)), 0.5, Number(((minZ + maxZ) / 2).toFixed(2))],
+        target: {
+          x: Number(((minX + maxX) / 2).toFixed(2)),
+          y: floorIds.length > 1 ? 2.1 : 0.5,
+          z: Number(((minZ + maxZ) / 2).toFixed(2)),
+        },
         radius,
         theta: 0.04,
         phi: 0.86,
       },
     },
-    floors: [
-      {
-        id: "floor-1",
-        name: floorplan?.name || "家庭空间平面图",
-        elevation: 0,
-        height: 2.8,
-        cut_height: 1.25,
-        rooms: npRooms,
-        walls: savedFreeWalls,
-        openings,
-        furniture: npFurniture,
-        placements: npPlacements,
-        background: null,
-      },
-    ],
+    floors,
   };
 
   return { building, entityToDeviceMap, entityToFurnitureMap };
@@ -298,25 +342,33 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
  * - toDeleteIds：在编辑器中被移除的已有家具 ID（需走 DELETE /api/furniture/{id}）
  */
 export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {}) {
-  const floor = building?.floors?.[0] || { rooms: [], furniture: [], openings: [], placements: [] };
+  const floors = Array.isArray(building?.floors) && building.floors.length > 0
+    ? building.floors
+    : [{ id: "floor-1", rooms: [], furniture: [], openings: [], placements: [] }];
+  const floor = floors[0];
   const prevRooms = prevFloorplan?.rooms || [];
   const prevFurn = prevFloorplan?.furniture || [];
   const prevById = new Map(prevFurn.map((f) => [f.furniture_id, f]));
 
-  const rooms = (floor.rooms || [])
-    .filter((r) => r.id !== "room-canvas-base")
-    .map((r) => {
-      const pts = (r.points || []).map((p) => [Number(Number(p[0] || 0).toFixed(2)), Number(Number(p[1] || 0).toFixed(2))]);
-      const polyArea = computePolygonArea(pts);
-      const matched = prevRooms.find((pr) => pr.room_id === r.id);
-      return {
-        room_id: r.id,
-        floor_id: "floor-1",
-        name: r.name || matched?.name || "房间",
-        area: polyArea > 0 ? polyArea : matched?.area || 12.0,
-        polygon: pts,
-      };
-    });
+  const rooms = floors.flatMap((fl) =>
+    (fl.rooms || [])
+      .filter((r) => r.id !== "room-canvas-base")
+      .map((r) => {
+        const pts = (r.points || []).map((p) => [Number(Number(p[0] || 0).toFixed(2)), Number(Number(p[1] || 0).toFixed(2))]);
+        const polyArea = computePolygonArea(pts);
+        const matched = prevRooms.find((pr) => pr.room_id === r.id);
+        return {
+          room_id: r.id,
+          floor_id: fl.id || matched?.floor_id || "floor-1",
+          name: r.name || matched?.name || "房间",
+          area: polyArea > 0 ? polyArea : matched?.area || 12.0,
+          polygon: pts,
+        };
+      })
+  );
+
+  const allFloorFurniture = floors.flatMap((fl) => fl.furniture || []);
+  const allFloorPlacements = floors.flatMap((fl) => fl.placements || []);
 
   const nextRoomIdSet = new Set(rooms.map((r) => r.room_id));
   const toDeleteRoomIds = prevRooms
@@ -352,7 +404,7 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
   const toCreate = [];
   const seenExistingModelIds = new Set();
 
-  for (const f of floor.furniture || []) {
+  for (const f of allFloorFurniture) {
     const x = Number(Number(f.x || 0).toFixed(2));
     const y = Number(Number(f.z || 0).toFixed(2));
     const rotation = Number(f.rotation || 0);
@@ -401,7 +453,7 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
   }
 
   // 同步纯 placement 类设备（空调/窗帘/传感器）的新坐标，并保留不被误删
-  const placementByEntity = new Map((floor.placements || []).map((pl) => [pl.entity_id, pl]));
+  const placementByEntity = new Map(allFloorPlacements.map((pl) => [pl.entity_id, pl]));
   const toDeleteIds = [];
 
   for (const oldItem of prevFurn) {

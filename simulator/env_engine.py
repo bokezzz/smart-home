@@ -70,6 +70,28 @@ class EnvironmentEngine:
     def set_room(self, room_id: str, **fields: Any) -> None:
         self._patch_room(room_id, fields)
 
+    def sync_rooms(self, room_ids: list[str]) -> list[str]:
+        """按当前活跃户型的房间列表对齐环境引擎，避免切换户型后继续上报旧房间触发外键报错。"""
+        clean_ids = [str(rid).strip() for rid in room_ids if str(rid).strip()]
+        if not clean_ids:
+            return list(self.rooms.keys())
+        next_rooms: dict[str, dict[str, Any]] = {}
+        for idx, rid in enumerate(clean_ids):
+            if rid in self.rooms:
+                next_rooms[rid] = self.rooms[rid]
+            elif rid in INITIAL_ROOMS:
+                next_rooms[rid] = {"room_id": rid, **INITIAL_ROOMS[rid]}
+            else:
+                next_rooms[rid] = {
+                    "room_id": rid,
+                    "temp": round(28.5 + (idx % 3) * 0.6, 1),
+                    "humidity": float(58 + (idx % 4) * 5),
+                    "illuminance": float(180 + (idx % 5) * 60),
+                    "occupancy": idx == 0,
+                }
+        self.rooms = next_rooms
+        return list(self.rooms.keys())
+
     # ---------------------------------------------------------------- 物理演进
 
     def tick(self, running_acs: list[dict[str, Any]] | None = None, step_c: float = DEFAULT_STEP_C) -> None:

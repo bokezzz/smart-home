@@ -27,9 +27,9 @@ export function DeviceControlPanel({
   if (!selectedItem) {
     return (
       <div className="section-block">
-        <h3 className="panel-title">电器控制与实时参数</h3>
+        <h3 className="panel-title">电器控制</h3>
         <p className="brand-sub" style={{ marginTop: 8 }}>
-          在左侧平面图点击任意智能电器，即可直接控制开关/参数并查看实时功耗与运行状态。
+          点选平面图或下方列表中的电器即可控制。
         </p>
       </div>
     );
@@ -90,7 +90,7 @@ export function DeviceControlPanel({
           {/* 配置驱动动态能力控制区 */}
           <div style={{ marginTop: 12 }}>
             <div className="param-label" style={{ marginBottom: 4 }}>
-              直接控制与参数调节（由类型元数据动态生成）
+              控制与调节
             </div>
             {capabilities.length === 0 ? (
               <div className="control-row">

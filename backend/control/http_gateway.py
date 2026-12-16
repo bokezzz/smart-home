@@ -70,6 +70,13 @@ class HttpSimulatorGateway(DeviceGateway):
         except httpx.HTTPError:
             return False
 
+    async def sync_rooms(self, room_ids: list[str]) -> bool:
+        try:
+            resp = await self._client.post("/sim/rooms/sync", json={"room_ids": list(room_ids)})
+            return resp.status_code == 200
+        except httpx.HTTPError:
+            return False
+
     async def get_device_state(self, device_id: str) -> dict[str, Any] | None:
         try:
             resp = await self._client.get(f"/sim/devices/{device_id}")

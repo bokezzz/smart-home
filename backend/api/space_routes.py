@@ -21,6 +21,7 @@ from backend.models.schemas import ApiResponse
 from backend.storage.device_repo import DeviceStateRepository
 from backend.storage.floorplan_repo import FloorplanRepository
 from backend.storage.furniture_repo import FurnitureRepository
+from backend.storage.house_presets import activate_house_preset, list_house_presets
 
 router = APIRouter(prefix="/api", tags=["space-and-furniture"], dependencies=[Depends(verify_request_token)])
 
@@ -109,6 +110,49 @@ class FurnitureImportPayload(BaseModel):
 @router.get("/floorplan", response_model=ApiResponse[dict[str, Any]])
 def get_floorplan(repo: FloorplanRepository = Depends(_get_floorplan_repo)) -> ApiResponse[dict[str, Any]]:
     return ApiResponse(data=repo.get_floorplan())
+
+
+@router.get("/floorplan/presets", response_model=ApiResponse[list[dict[str, Any]]])
+def get_floorplan_presets(request: Request) -> ApiResponse[list[dict[str, Any]]]:
+    return ApiResponse(data=list_house_presets(request.app.state.db_conn))
+
+
+@router.post("/floorplan/presets/{preset_id}/activate", response_model=ApiResponse[dict[str, Any]])
+async def switch_floorplan_preset(
+    preset_id: str,
+    request: Request,
+    repo: FloorplanRepository = Depends(_get_floorplan_repo),
+    furn_repo: FurnitureRepository = Depends(_get_furniture_repo),
+) -> ApiResponse[dict[str, Any]]:
+    before_dev_ids = [str(f["device_id"]) for f in furn_repo.list_furniture() if f.get("device_id")]
+    try:
+        meta = activate_house_preset(request.app.state.db_conn, preset_id)
+    except ValueError as exc:
+        return ApiResponse(code=4040, message=str(exc), data=None)
+
+    after_dev_ids = [str(f["device_id"]) for f in furn_repo.list_furniture() if f.get("device_id")]
+    removed = [d for d in before_dev_ids if d not in set(after_dev_ids)]
+    await _remove_devices_from_gateway(request, removed)
+    synced = await _sync_devices_to_gateway(request, after_dev_ids)
+
+    fp = repo.get_floorplan()
+    gateway = _get_gateway(request)
+    if gateway is not None:
+        room_ids = [str(r["room_id"]) for r in fp.get("rooms", []) if r.get("room_id")]
+        await gateway.sync_rooms(room_ids)
+
+    ws_manager = getattr(request.app.state, "ws_manager", None)
+    if ws_manager is not None:
+        await ws_manager.broadcast("floorplan_preset_switched", {"preset_id": preset_id, "name": meta["name"]})
+
+    return ApiResponse(
+        data={
+            "preset": meta,
+            "floorplan": fp,
+            "synced_devices": len(after_dev_ids),
+            "gateway_synced": synced,
+        }
+    )
 
 
 @router.put("/floorplan", response_model=ApiResponse[dict[str, Any]])

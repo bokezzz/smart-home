@@ -91,3 +91,24 @@ test("P1-03: 编辑器移除房间后 diffNeonBuildingChanges 准确输出 toDel
   const diff = diffNeonBuildingChanges(nextBuilding, prev);
   assert.deepEqual(diff.toDeleteRoomIds, ["room-2"]);
 });
+
+test("切换多楼层户型：start_view.target 为 {x,y,z} 对象且正确拆分一层/二层", () => {
+  const res = floorplanToNeonBuilding({
+    floorplan_id: "fp-villa-320",
+    name: "320㎡ 双层独栋别墅",
+    structure: { unit: "m", width: 16, depth: 10 },
+    rooms: [
+      { room_id: "r1", floor_id: "floor-1", name: "一层客厅", area: 48, polygon: [[0, 0], [8, 0], [8, 6], [0, 6]] },
+      { room_id: "r2", floor_id: "floor-2", name: "二层主卧", area: 42, polygon: [[0, 0], [7, 0], [7, 6], [0, 6]] },
+    ],
+    furniture: [],
+  });
+  assert.equal(res.building.floors.length, 2);
+  assert.equal(res.building.floors[0].elevation, 0);
+  assert.equal(res.building.floors[1].elevation, 2.85);
+  const target = res.building.settings.start_view.target;
+  assert.equal(Array.isArray(target), false, "start_view.target 不能是数组，否则 ThreeJS 相机目标变 NaN");
+  assert.equal(Number.isFinite(target.x), true);
+  assert.equal(Number.isFinite(target.y), true);
+  assert.equal(Number.isFinite(target.z), true);
+});

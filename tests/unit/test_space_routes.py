@@ -51,7 +51,8 @@ def test_space_and_furniture_full_lifecycle(monkeypatch: Any) -> None:
         assert fp_resp.status_code == 200
         fp = fp_resp.json()["data"]
         assert len(fp["rooms"]) == 5
-        assert len(fp["furniture"]) == 12
+        assert len(fp["furniture"]) >= 12
+        assert sum(1 for item in fp["furniture"] if item.get("device_id")) == 10
 
         # 2. 新增一台智能电器，验证自动创建绑定 device_id
         create_resp = client.post(

@@ -15,7 +15,7 @@ export function projectBackendToHassModel({ floorplan, devicesById = {}, typesBy
     areas[r.room_id] = {
       area_id: r.room_id,
       name: r.name,
-      floor_id: "floor-1",
+      floor_id: r.floor_id || "floor-1",
     };
   }
   if (Object.keys(areas).length === 0) {

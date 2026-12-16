@@ -97,12 +97,12 @@ INSERT OR IGNORE INTO furniture_types (
     ]'
 );
 
--- 2. 建筑平面图（仅存墙体/门窗结构，统一米制单位）
+-- 2. 建筑平面图（仅存墙体/门窗结构，统一米制单位，含合理建筑动线门窗 np3d_openings）
 INSERT OR IGNORE INTO floorplans (floorplan_id, name, data_json, updated_at) VALUES
 (
     'fp-demo',
     '120㎡ 现代三室两厅演示住宅',
-    '{"unit":"m","width":12.0,"depth":10.0,"walls":[{"id":"w-1","x1":0,"y1":0,"x2":12,"y2":0},{"id":"w-2","x1":12,"y1":0,"x2":12,"y2":10},{"id":"w-3","x1":12,"y1":10,"x2":0,"y2":10},{"id":"w-4","x1":0,"y1":10,"x2":0,"y2":0},{"id":"w-5","x1":6,"y1":0,"x2":6,"y2":6},{"id":"w-6","x1":0,"y1":6,"x2":12,"y2":6},{"id":"w-7","x1":6,"y1":6,"x2":6,"y2":10}],"doors":[{"id":"door-1","wall_id":"w-4","offset":2.5,"width":1.0}],"windows":[{"id":"win-1","wall_id":"w-1","offset":2.0,"width":2.4}]}',
+    '{"unit":"m","width":12.0,"depth":10.0,"walls":[{"id":"w-1","x1":0,"y1":0,"x2":12,"y2":0},{"id":"w-2","x1":12,"y1":0,"x2":12,"y2":10},{"id":"w-3","x1":12,"y1":10,"x2":0,"y2":10},{"id":"w-4","x1":0,"y1":10,"x2":0,"y2":0},{"id":"w-5","x1":6,"y1":0,"x2":6,"y2":6},{"id":"w-6","x1":0,"y1":6,"x2":12,"y2":6},{"id":"w-7","x1":6,"y1":6,"x2":6,"y2":10}],"doors":[{"id":"door-1","wall_id":"w-4","offset":2.5,"width":1.0}],"windows":[{"id":"win-1","wall_id":"w-1","offset":2.0,"width":2.4}],"np3d_openings":[{"id":"d120-d1","room_id":"room-living","edge":1,"offset":1.5,"width":1.0,"type":"door","sill":0,"height":2.1},{"id":"d120-d2","room_id":"room-living","edge":1,"offset":4.5,"width":0.95,"type":"door","sill":0,"height":2.1},{"id":"d120-d3","room_id":"room-master","edge":0,"offset":4.8,"width":0.95,"type":"door","sill":0,"height":2.1},{"id":"d120-d4","room_id":"room-study","edge":0,"offset":1.2,"width":0.95,"type":"door","sill":0,"height":2.1},{"id":"d120-w1","room_id":"room-living","edge":3,"offset":3.0,"width":2.2,"type":"window","sill":0.85,"height":1.45},{"id":"d120-w2","room_id":"room-kitchen","edge":0,"offset":3.0,"width":1.8,"type":"window","sill":1.05,"height":1.2},{"id":"d120-w3","room_id":"room-bath","edge":1,"offset":1.5,"width":1.1,"type":"window","sill":1.25,"height":1.0},{"id":"d120-w4","room_id":"room-master","edge":2,"offset":3.0,"width":2.2,"type":"window","sill":0.85,"height":1.45},{"id":"d120-w5","room_id":"room-study","edge":2,"offset":3.0,"width":2.2,"type":"window","sill":0.85,"height":1.45}]}',
     '2026-12-06T00:00:00+08:00'
 );
 
@@ -114,20 +114,51 @@ INSERT OR IGNORE INTO rooms (room_id, floorplan_id, floor_id, name, area, polygo
 ('room-master', 'fp-demo', 'floor-1', '主卧', 24.0, '[[0,6],[6,6],[6,10],[0,10]]'),
 ('room-study', 'fp-demo', 'floor-1', '书房', 24.0, '[[6,6],[12,6],[12,10],[6,10]]');
 
--- 4. 家具与智能电器实例（含空间坐标与朝向）
+-- 4. 家具与智能电器实例（含空间坐标、朝向与精装软装 3D 模型元数据，全部避让门窗净空区）
 INSERT OR IGNORE INTO furniture (furniture_id, type_id, room_id, name, x, y, z, rotation, extra_json) VALUES
-('furn-sofa-1', 'sofa_3seat', 'room-living', '客厅布艺沙发', 2.8, 3.6, 0, 0, '{}'),
-('furn-bed-1', 'bed_queen', 'room-master', '主卧双人床', 2.5, 8.0, 0, 0, '{}'),
+-- 客厅：会客区（西半区）+ 餐厅区（南中区），全面避开东墙厨房门(6,1.5)、卫生间门(6,4.5)与南墙主卧门(4.8,6.0)
+('furn-sofa-1', 'sofa_3seat', 'room-living', '客厅L型沙发', 2.2, 3.6, 0, 180, '{"np3d_type":"sofa_l","w":2.4,"d":1.55,"h":0.85}'),
+('furn-rug-liv', 'sofa_3seat', 'room-living', '客厅地毯', 2.2, 2.3, 0, 0, '{"np3d_type":"rug","w":2.6,"d":1.9,"h":0.02}'),
+('furn-ct-liv', 'dining_table', 'room-living', '客厅茶几', 2.2, 2.25, 0, 0, '{"np3d_type":"coffee_table","w":1.15,"d":0.62,"h":0.42}'),
+('furn-tvb-liv', 'sofa_3seat', 'room-living', '客厅电视柜', 2.2, 0.52, 0, 0, '{"np3d_type":"tv_board","w":2.0,"d":0.44,"h":0.46}'),
+('furn-plant-liv', 'sofa_3seat', 'room-living', '客厅龟背竹', 0.65, 0.7, 0, 0, '{"np3d_type":"plant","w":0.55,"d":0.55,"h":1.35}'),
+('furn-table-liv', 'dining_table', 'room-living', '客厅餐桌', 4.35, 2.9, 0, 90, '{"np3d_type":"table","w":1.4,"d":0.8,"h":0.76}'),
+('furn-ch1-liv', 'dining_table', 'room-living', '餐椅1', 3.7, 2.55, 0, 90, '{"np3d_type":"chair","w":0.44,"d":0.44,"h":0.85}'),
+('furn-ch2-liv', 'dining_table', 'room-living', '餐椅2', 3.7, 3.25, 0, 90, '{"np3d_type":"chair","w":0.44,"d":0.44,"h":0.85}'),
+('furn-ch3-liv', 'dining_table', 'room-living', '餐椅3', 5.0, 2.55, 0, 270, '{"np3d_type":"chair","w":0.44,"d":0.44,"h":0.85}'),
+('furn-ch4-liv', 'dining_table', 'room-living', '餐椅4', 5.0, 3.25, 0, 270, '{"np3d_type":"chair","w":0.44,"d":0.44,"h":0.85}'),
 ('furn-light-living', 'light_ceiling', 'room-living', '客厅主灯', 3.0, 3.0, 2.7, 0, '{}'),
-('furn-curtain-living', 'curtain_motor', 'room-living', '客厅窗帘', 3.0, 0.2, 1.4, 0, '{}'),
-('furn-ac-living', 'ac_wall', 'room-living', '客厅空调', 0.4, 2.5, 2.2, 90, '{}'),
-('furn-sensor-living', 'env_sensor', 'room-living', '客厅环境传感器', 5.5, 2.8, 1.5, 0, '{}'),
-('furn-cooker-1', 'induction_cooker', 'room-kitchen', '厨房电磁炉', 8.0, 1.0, 0.85, 0, '{}'),
-('furn-oven-1', 'electric_oven', 'room-kitchen', '厨房电烤箱', 10.2, 1.0, 0.85, 0, '{}'),
-('furn-heater-bath', 'water_heater', 'room-bath', '浴室电热水器', 9.5, 4.5, 2.1, 0, '{}'),
-('furn-ac-master', 'ac_wall', 'room-master', '主卧空调', 0.4, 8.0, 2.2, 90, '{}'),
+('furn-curtain-living', 'curtain_motor', 'room-living', '客厅窗帘', 0.2, 3.0, 1.4, 90, '{}'),
+('furn-ac-living', 'ac_wall', 'room-living', '客厅空调', 0.23, 2.5, 2.2, 90, '{}'),
+('furn-sensor-living', 'env_sensor', 'room-living', '客厅环境传感器', 5.91, 3.0, 1.14, 270, '{}'),
+-- 厨房：北墙一字橱柜远离西墙门(6,1.5)
+('furn-kit-cab1', 'dining_table', 'room-kitchen', '厨房橱柜', 7.55, 0.55, 0, 0, '{"np3d_type":"kitchen","w":1.3,"d":0.6,"h":0.9}'),
+('furn-kit-sink', 'dining_table', 'room-kitchen', '厨房水槽', 9.5, 0.55, 0, 0, '{"np3d_type":"sink","w":0.9,"d":0.6,"h":0.9}'),
+('furn-kit-fridge', 'sofa_3seat', 'room-kitchen', '厨房储物高柜', 11.4, 0.65, 0, 0, '{"np3d_type":"kitchen_tall","w":0.85,"d":0.62,"h":2.1}'),
+('furn-cooker-1', 'induction_cooker', 'room-kitchen', '厨房电磁炉', 8.6, 0.55, 0.9, 0, '{}'),
+('furn-oven-1', 'electric_oven', 'room-kitchen', '厨房电烤箱', 10.45, 0.55, 0.85, 0, '{}'),
+-- 卫生间：卫浴洁具全部位于中东区，留空西墙门(6,4.5)与南墙书房过道门(7.2,6.0)
+('furn-bath-shw', 'sofa_3seat', 'room-bath', '干湿分离淋浴房', 11.2, 3.8, 0, 0, '{"np3d_type":"shower","w":1.1,"d":1.1,"h":2.1}'),
+('furn-bath-sink', 'dining_table', 'room-bath', '浴室洗手台', 8.0, 3.55, 0, 0, '{"np3d_type":"washbasin","w":1.0,"d":0.52,"h":0.85}'),
+('furn-bath-wc', 'sofa_3seat', 'room-bath', '智能马桶', 9.3, 3.55, 0, 0, '{"np3d_type":"wc","w":0.45,"d":0.68,"h":0.78}'),
+('furn-bath-wash', 'sofa_3seat', 'room-bath', '浴室储物柜', 11.2, 5.45, 0, 180, '{"np3d_type":"tall_cabinet","w":0.62,"d":0.5,"h":1.8}'),
+('furn-heater-bath', 'water_heater', 'room-bath', '浴室电热水器', 10.25, 3.29, 2.1, 0, '{"np3d_type":"water_heater","w":0.62,"d":0.46,"h":0.95}'),
+-- 主卧：东墙为完整实墙，大衣柜稳靠东墙不挡任何门；北门在(4.8,6.0)
+('furn-bed-1', 'bed_queen', 'room-master', '主卧双人床', 2.4, 8.6, 0, 180, '{"np3d_type":"bed","w":1.85,"d":2.08,"h":0.62}'),
+('furn-ns1-m', 'dining_table', 'room-master', '主卧左床头柜', 1.15, 9.3, 0, 180, '{"np3d_type":"nightstand","w":0.5,"d":0.45,"h":0.52}'),
+('furn-ns2-m', 'dining_table', 'room-master', '主卧右床头柜', 3.65, 9.3, 0, 180, '{"np3d_type":"nightstand","w":0.5,"d":0.45,"h":0.52}'),
+('furn-rug-m', 'sofa_3seat', 'room-master', '主卧床尾地毯', 2.4, 7.6, 0, 0, '{"np3d_type":"rug","w":2.6,"d":1.8,"h":0.02}'),
+('furn-ward-m', 'sofa_3seat', 'room-master', '主卧大衣柜', 5.45, 8.3, 0, 270, '{"np3d_type":"wardrobe","w":2.2,"d":0.6,"h":2.2}'),
+('furn-dress-m', 'dining_table', 'room-master', '主卧梳妆台', 1.3, 6.45, 0, 0, '{"np3d_type":"dresser","w":1.2,"d":0.48,"h":0.78}'),
+('furn-ac-master', 'ac_wall', 'room-master', '主卧空调', 0.23, 8.0, 2.2, 90, '{}'),
 ('furn-light-master', 'light_ceiling', 'room-master', '主卧主灯', 3.0, 8.0, 2.7, 0, '{}'),
-('furn-radiator-study', 'space_heater', 'room-study', '书房电暖器', 9.0, 8.8, 0.2, 0, '{}');
+-- 书房：北门在(7.2,6.0)，西/东/南三面完整实墙
+('furn-desk-st', 'dining_table', 'room-study', '书房实木书桌', 9.5, 7.35, 0, 0, '{"np3d_type":"desk","w":1.6,"d":0.75,"h":0.76}'),
+('furn-och-st', 'dining_table', 'room-study', '人体工学办公椅', 9.5, 8.2, 0, 180, '{"np3d_type":"office_chair","w":0.6,"d":0.6,"h":0.95}'),
+('furn-shelf-st', 'sofa_3seat', 'room-study', '书房满墙书架', 11.55, 8.0, 0, 270, '{"np3d_type":"shelf","w":2.4,"d":0.38,"h":2.1}'),
+('furn-arm-st', 'sofa_3seat', 'room-study', '书房阅读单椅', 7.1, 8.8, 0, 45, '{"np3d_type":"armchair","w":0.85,"d":0.85,"h":0.85}'),
+('furn-plant-st', 'sofa_3seat', 'room-study', '书房琴叶榕', 11.1, 6.65, 0, 0, '{"np3d_type":"plant","w":0.5,"d":0.5,"h":1.3}'),
+('furn-radiator-study', 'space_heater', 'room-study', '书房电暖器', 9.2, 9.81, 0.2, 180, '{"np3d_type":"radiator","w":1.05,"d":0.16,"h":0.58}');
 
 -- 5. 绑定智能设备实例（含电路回路与初始实时功耗，默认开启客厅灯与厨房电磁炉便于演示）
 INSERT OR IGNORE INTO devices (

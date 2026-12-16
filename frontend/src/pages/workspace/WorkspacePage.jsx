@@ -16,13 +16,40 @@ import { useFloorplanEditor } from "../../hooks/useFloorplanEditor.js";
 import { LoginModal } from "../login/LoginModal.jsx";
 import { SceneAndPowerModal } from "../scene-editor/SceneAndPowerModal.jsx";
 
+const MODE_LABELS = { cool: "制冷", heat: "制热", dry: "除湿", fan: "送风", ventilate: "自然通风" };
+const FAN_LABELS = { auto: "自动风", low: "低风", mid: "中风", high: "高风" };
+const LEVEL_LABELS = { low: "低挡", high: "高挡" };
+
+function formatSceneActionText(capability, value) {
+  if (capability === "power") return value ? "开启" : "关闭";
+  if (capability === "position") {
+    const n = Number(value);
+    if (n === 0) return "关闭窗帘";
+    if (n === 100) return "拉开窗帘";
+    return `窗帘开合 ${n}%`;
+  }
+  if (capability === "target_temp") return `目标温度 ${value}℃`;
+  if (capability === "mode") return `${MODE_LABELS[value] || value}模式`;
+  if (capability === "fan_speed") return FAN_LABELS[value] || `风速 ${value}`;
+  if (capability === "brightness") return `亮度 ${value}%`;
+  if (capability === "color_temp") return `色温 ${value}K`;
+  if (capability === "heat_level") return `火力 ${value} 挡`;
+  if (capability === "bake_temp") return `烘烤 ${value}℃`;
+  if (capability === "water_temp") return `水温 ${value}℃`;
+  if (capability === "level") return LEVEL_LABELS[value] || `${value} 挡`;
+  return `${capability} ${value}`;
+}
+
 export function WorkspacePage() {
   const view3dRef = useRef(null);
   const hadWsDisconnectRef = useRef(false);
+  const switchingPresetRef = useRef(false);
+  const lastSelfSwitchRef = useRef({ presetId: null, at: 0 });
 
   const [devices, setDevices] = useState([]);
   const [types, setTypes] = useState([]);
   const [scenes, setScenes] = useState([]);
+  const [housePresets, setHousePresets] = useState([]);
   const [powerSummary, setPowerSummary] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [powerAlert, setPowerAlert] = useState(null);
@@ -38,7 +65,15 @@ export function WorkspacePage() {
   const [adaptiveStatus, setAdaptiveStatus] = useState(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editorMode, setEditorMode] = useState("view");
   const [sceneReasonCard, setSceneReasonCard] = useState(null);
+  const [sceneDetailOpen, setSceneDetailOpen] = useState(false);
+
+  useEffect(() => {
+    if (!sceneReasonCard || sceneDetailOpen) return undefined;
+    const timer = setTimeout(() => setSceneReasonCard(null), 6500);
+    return () => clearTimeout(timer);
+  }, [sceneReasonCard, sceneDetailOpen]);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -58,13 +93,34 @@ export function WorkspacePage() {
     apiClient.getAdaptiveStatus().then((r) => r.code === 0 && setAdaptiveStatus(r.data)).catch(() => {});
   }, []);
 
-  const loadAuxData = useCallback(() => {
-    apiClient.listDevices().then((r) => r.code === 0 && setDevices(r.data || [])).catch(() => {});
-    apiClient.listFurnitureTypes().then((r) => r.code === 0 && setTypes(r.data || [])).catch(() => {});
-    apiClient.listScenes().then((r) => r.code === 0 && setScenes(r.data || [])).catch(() => {});
-    apiClient.getPowerSummary().then((r) => r.code === 0 && setPowerSummary(r.data)).catch(() => {});
-    apiClient.getEnvLatest().then((r) => r.code === 0 && setEnvData(r.data)).catch(() => {});
-    apiClient.getAdaptiveStatus().then((r) => r.code === 0 && setAdaptiveStatus(r.data)).catch(() => {});
+  const loadAuxData = useCallback(async () => {
+    const [devRes, typeRes, sceneRes, presetRes, powerRes, envRes, adaptRes] = await Promise.all([
+      apiClient.listDevices().catch(() => null),
+      apiClient.listFurnitureTypes().catch(() => null),
+      apiClient.listScenes().catch(() => null),
+      apiClient.listFloorplanPresets().catch(() => null),
+      apiClient.getPowerSummary().catch(() => null),
+      apiClient.getEnvLatest().catch(() => null),
+      apiClient.getAdaptiveStatus().catch(() => null),
+    ]);
+    const nextDevices = devRes?.code === 0 ? devRes.data || [] : null;
+    const nextPresets = presetRes?.code === 0 ? presetRes.data || [] : null;
+    const nextEnv = envRes?.code === 0 ? envRes.data : null;
+
+    if (nextDevices !== null) setDevices(nextDevices);
+    if (typeRes?.code === 0) setTypes(typeRes.data || []);
+    if (sceneRes?.code === 0) setScenes(sceneRes.data || []);
+    if (nextPresets !== null) setHousePresets(nextPresets);
+    if (powerRes?.code === 0) setPowerSummary(powerRes.data);
+    if (nextEnv !== null) setEnvData(nextEnv);
+    if (adaptRes?.code === 0) setAdaptiveStatus(adaptRes.data);
+
+    return {
+      devices: nextDevices,
+      devicesById: nextDevices ? Object.fromEntries(nextDevices.map((d) => [d.device_id || d.deviceId, d])) : null,
+      housePresets: nextPresets,
+      envData: nextEnv,
+    };
   }, []);
 
   const editor = useFloorplanEditor({
@@ -75,8 +131,8 @@ export function WorkspacePage() {
   const { floorplan, reloadFloorplan, syncEditorChanges } = editor;
 
   const loadAll = useCallback(async () => {
-    await reloadFloorplan();
-    loadAuxData();
+    const [fp, aux] = await Promise.all([reloadFloorplan(), loadAuxData()]);
+    return { floorplan: fp, ...(aux || {}) };
   }, [reloadFloorplan, loadAuxData]);
 
   useEffect(() => {
@@ -139,6 +195,19 @@ export function WorkspacePage() {
           refreshPowerSummary();
         } else if (msg.event === "adaptive_config_changed" || msg.event === "adaptive_override_changed") {
           refreshAdaptiveStatus();
+        } else if (msg.event === "floorplan_preset_switched") {
+          const incomingId = msg.payload?.preset_id;
+          const isSelfRecent =
+            switchingPresetRef.current ||
+            (incomingId &&
+              lastSelfSwitchRef.current.presetId === incomingId &&
+              Date.now() - lastSelfSwitchRef.current.at < 3000);
+          if (!isSelfRecent) {
+            setSelectedId(null);
+            setPowerAlert(null);
+            setSceneReasonCard(null);
+            loadAll();
+          }
         } else if (msg.event === "power_overload_alert") {
           setPowerAlert(msg.payload?.reason || "检测到用电过载风险，操作已拦截");
           setDrawerOpen(true);
@@ -172,6 +241,18 @@ export function WorkspacePage() {
     () => Object.fromEntries(effectiveTypes.map((t) => [t.type_id, t])),
     [effectiveTypes]
   );
+  const roomsById = useMemo(
+    () => Object.fromEntries((floorplan?.rooms || []).map((r) => [r.room_id, r])),
+    [floorplan]
+  );
+  const deviceNameMap = useMemo(() => {
+    const map = {};
+    for (const d of devices) map[d.device_id || d.deviceId] = d.name;
+    for (const f of floorplan?.furniture || []) {
+      if (f.device_id) map[f.device_id] = f.name;
+    }
+    return map;
+  }, [devices, floorplan]);
 
   const selectedItem = useMemo(
     () => (floorplan?.furniture || []).find((f) => f.furniture_id === selectedId) || null,
@@ -212,9 +293,33 @@ export function WorkspacePage() {
       try {
         const res = await apiClient.triggerScene(scene.scene_id);
         if (res.code === 0 && res.data) {
+          const data = res.data;
+          const actions = Array.isArray(data.actions) ? data.actions : [];
+          const maxDelayMs = actions.reduce((m, a) => Math.max(m, Number(a.delay_ms || 0)), 0);
+          let thermalText = null;
+          if (data.thermal) {
+            if (data.thermal.should_run_ac === false) thermalText = "舒适保持";
+            else if (data.thermal.mode) {
+              const m = MODE_LABELS[data.thermal.mode] || data.thermal.mode;
+              thermalText = data.thermal.target_temp != null ? `${m} ${data.thermal.target_temp}℃` : m;
+            }
+          }
+          // 从 reasoning 中只提炼简洁环境指标（去掉大段解释与重复统计）
+          const rawReason = String(data.reasoning || "");
+          const envMatch = rawReason.match(/当前室温\s*[\d.-]+℃[^，。；]*湿度\s*[\d.-]+%[^，。；]*室外\s*[\d.-]+℃/);
+          const envBrief = envMatch ? envMatch[0].replace("当前室温", "室内") : null;
+          setSceneDetailOpen(false);
           setSceneReasonCard({
-            title: `${res.data.scene_name || scene.name} · 动态温控与错峰依据`,
-            text: res.data.reasoning || "已按当前季节、温湿度与分回路功率上限自动编排并错峰下发动作。",
+            name: data.scene_name || scene.name,
+            thermalText,
+            envBrief,
+            staggerText: maxDelayMs > 0 ? `错峰 +${(maxDelayMs / 1000).toFixed(maxDelayMs % 1000 === 0 ? 0 : 1)}s` : null,
+            summary: data.summary || { total: actions.length, success: actions.length, failed: 0, skipped: 0 },
+            actions: actions.map((a) => ({
+              ...a,
+              deviceName: deviceNameMap[a.deviceId] || a.deviceId,
+              actionText: formatSceneActionText(a.capability, a.value),
+            })),
           });
           refreshDevicesAndPower();
         } else {
@@ -226,7 +331,42 @@ export function WorkspacePage() {
         }
       }
     },
-    [refreshDevicesAndPower, showToast]
+    [deviceNameMap, refreshDevicesAndPower, showToast]
+  );
+
+  const handleSwitchPreset = useCallback(
+    async (presetId) => {
+      if (switchingPresetRef.current) return null;
+      switchingPresetRef.current = true;
+      lastSelfSwitchRef.current = { presetId, at: Date.now() };
+      try {
+        const res = await apiClient.activateFloorplanPreset(presetId);
+        if (res.code === 0 && res.data) {
+          setSelectedId(null);
+          setPowerAlert(null);
+          setSceneReasonCard(null);
+          const snap = await loadAll();
+          lastSelfSwitchRef.current = { presetId, at: Date.now() };
+          showToast(`已切换至「${res.data.preset?.name || presetId}」`);
+          return {
+            floorplan: snap.floorplan || res.data.floorplan,
+            housePresets: snap.housePresets,
+            devicesById: snap.devicesById,
+            envData: snap.envData,
+          };
+        }
+        showToast(res.message || "切换示例房屋失败");
+        return null;
+      } catch (err) {
+        if (err?.status !== 401) {
+          showToast(err?.message || "切换示例房屋失败");
+        }
+        return null;
+      } finally {
+        switchingPresetRef.current = false;
+      }
+    },
+    [loadAll, showToast]
   );
 
   const handleLocateIn3D = useCallback((item) => {
@@ -247,11 +387,14 @@ export function WorkspacePage() {
       <NeonPlan3DView
         ref={view3dRef}
         floorplan={floorplan}
+        housePresets={housePresets}
         devicesById={devicesById}
         typesById={typesById}
         envData={envData}
         onSaveFloorplan={syncEditorChanges}
         onSendCommand={handleSendCommand}
+        onSwitchPreset={handleSwitchPreset}
+        onModeChange={setEditorMode}
         onSelectFurnitureById={(furnId) => {
           setSelectedId(furnId);
           setPowerAlert(null);
@@ -260,21 +403,95 @@ export function WorkspacePage() {
         showToast={showToast}
       />
 
-      {/* 底部居中：F5 调节依据浮窗 + 用电负荷状态胶囊 + 控家液态玻璃 Dock（顶部完全留给 3D/空间布局原生工具栏，零遮挡） */}
+      {/* 底部居中：仅在全屋控家模式显示，避免在“空间布局”编辑模式下遮挡编辑器底部工具栏 */}
+      {editorMode === "view" && (
       <div className="sh-dock-wrap">
         {sceneReasonCard && (
-          <div className="sh-reason-card">
-            <div style={{ flex: 1 }}>
-              <b>{sceneReasonCard.title}</b>
-              <div>{sceneReasonCard.text}</div>
+          <div className="sh-scene-pill">
+            <div className="sh-scene-pill-row">
+              <strong style={{ fontSize: 13 }}>{sceneReasonCard.name}</strong>
+              {sceneReasonCard.thermalText && (
+                <span className="chip ok">{sceneReasonCard.thermalText}</span>
+              )}
+              {sceneReasonCard.staggerText && (
+                <span className="chip warn">{sceneReasonCard.staggerText}</span>
+              )}
+              <span
+                className={`chip ${
+                  (sceneReasonCard.summary?.failed || 0) > 0 ? "danger" : "ok"
+                }`}
+              >
+                {sceneReasonCard.summary?.success ?? 0}/{sceneReasonCard.summary?.total ?? 0} 成功
+                {(sceneReasonCard.summary?.failed || 0) > 0
+                  ? ` · ${sceneReasonCard.summary.failed} 拦截`
+                  : ""}
+              </span>
+              <button
+                className="pill-btn"
+                style={{ padding: "2px 8px", fontSize: 11 }}
+                onClick={() => setSceneDetailOpen((v) => !v)}
+              >
+                {sceneDetailOpen ? "收起 ▴" : "详情 ▾"}
+              </button>
+              <button
+                className="sh-reason-close"
+                onClick={() => {
+                  setSceneDetailOpen(false);
+                  setSceneReasonCard(null);
+                }}
+                title="关闭"
+              >
+                ✕
+              </button>
             </div>
-            <button
-              className="sh-reason-close"
-              onClick={() => setSceneReasonCard(null)}
-              title="关闭"
-            >
-              ✕
-            </button>
+            {sceneDetailOpen && (
+              <div className="sh-scene-detail">
+                {sceneReasonCard.envBrief && (
+                  <div className="sh-scene-detail-note">
+                    {sceneReasonCard.envBrief}
+                    {sceneReasonCard.thermalText ? ` · 1℃ 滞回 → ${sceneReasonCard.thermalText}` : ""}
+                  </div>
+                )}
+                {sceneReasonCard.actions?.length > 0 && (
+                  <div className="sh-scene-detail-list">
+                    {sceneReasonCard.actions.map((act, idx) => (
+                      <div key={idx} className="sh-scene-detail-item">
+                        <div>
+                          <span>
+                            {act.deviceName} · {act.actionText}
+                            {act.delay_ms > 0 ? `（+${(act.delay_ms / 1000).toFixed(0)}s）` : ""}
+                          </span>
+                          {act.status === "power_blocked" && act.error && (
+                            <div style={{ fontSize: 11, color: "var(--glass-status-danger)", marginTop: 2 }}>
+                              {act.suggested_delay_ms
+                                ? `错峰保护：请 ${(act.suggested_delay_ms / 1000).toFixed(1)}s 后重试`
+                                : act.error.replace(/^用电安全拦截：/, "")}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`chip ${
+                            act.status === "success"
+                              ? "ok"
+                              : act.status === "skipped"
+                              ? "warn"
+                              : "danger"
+                          }`}
+                        >
+                          {act.status === "success"
+                            ? "已执行"
+                            : act.status === "power_blocked"
+                            ? "过载拦截"
+                            : act.status === "skipped"
+                            ? "已跳过"
+                            : "失败"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -315,6 +532,7 @@ export function WorkspacePage() {
           </button>
         </nav>
       </div>
+      )}
 
       {/* 右侧平滑滑出液态玻璃抽屉（v3.0 直接控电器 + 历史功率曲线 + E1 环境接管） */}
       <aside className={`sh-drawer ${drawerOpen ? "sh-open" : ""}`}>
@@ -343,14 +561,16 @@ export function WorkspacePage() {
           <AdaptivePanel
             envData={envData}
             adaptiveStatus={adaptiveStatus}
+            roomsById={roomsById}
             onReleaseOverride={async (roomId) => {
               try {
                 await apiClient.releaseAdaptiveOverride(roomId);
-                showToast(`已恢复 ${roomId} 自动策略`);
+                const rName = roomsById[roomId]?.name || roomId;
+                showToast(`已恢复${rName}自动调节`);
                 refreshAdaptiveStatus();
               } catch (err) {
                 if (err?.status !== 401) {
-                  showToast(err?.message || "恢复自动策略失败，请重试");
+                  showToast(err?.message || "恢复自动调节失败，请重试");
                 }
               }
             }}

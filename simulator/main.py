@@ -76,6 +76,11 @@ device_engine = VirtualDeviceEngine()
 env_engine = EnvironmentEngine()
 fault_injector = FaultInjector()
 execution_cache = ExecutionCache()
+device_rooms: dict[str, str] = {
+    dev_id: str(meta["room_id"])
+    for dev_id, meta in DEVICES.items()
+    if meta.get("room_id")
+}
 
 
 def bootstrap_devices() -> int:
@@ -100,6 +105,7 @@ def _build_reporter() -> BackendReporter:
         backend_base_url=os.getenv("BACKEND_BASE_URL", "http://localhost:8000"),
         token=os.getenv("INTERNAL_API_TOKEN", "dev-internal-token"),
         interval_seconds=float(os.getenv("SIM_REPORT_INTERVAL_SECONDS", DEFAULT_INTERVAL_SECONDS)),
+        device_rooms=device_rooms,
     )
 
 
@@ -136,6 +142,10 @@ class DeviceSyncItem(BaseModel):
 
 class DeviceSyncPayload(BaseModel):
     devices: list[DeviceSyncItem] = Field(default_factory=list)
+
+
+class RoomSyncPayload(BaseModel):
+    room_ids: list[str] = Field(default_factory=list)
 
 
 class ExecutePayload(BaseModel):
@@ -236,9 +246,19 @@ async def sync_devices(payload: DeviceSyncPayload) -> dict[str, Any]:
             capabilities=item.capabilities,
             preserve_existing=True,
         )
+        if item.room_id:
+            device_rooms[item.device_id] = item.room_id
         synced.append(item.device_id)
     logger.info("模拟器已幂等同步 %d 台设备: %s", len(synced), synced)
     return {"synced": synced, "count": len(synced)}
+
+
+@app.post("/sim/rooms/sync")
+async def sync_rooms(payload: RoomSyncPayload) -> dict[str, Any]:
+    """按后端当前活跃户型同步模拟环境引擎的房间列表。"""
+    rooms = env_engine.sync_rooms(payload.room_ids)
+    logger.info("模拟器已同步 %d 个环境房间: %s", len(rooms), rooms)
+    return {"rooms": rooms, "count": len(rooms)}
 
 
 @app.delete("/sim/devices/{device_id}")
@@ -246,6 +266,7 @@ async def unregister_device(device_id: str) -> dict[str, Any]:
     """幂等注销设备并清除其故障注入状态。"""
     removed = device_engine.unregister_device(device_id)
     fault_injector.set_fault(device_id, "none")
+    device_rooms.pop(device_id, None)
     logger.info("模拟器注销设备 %s（原存在=%s）", device_id, removed)
     return {"device_id": device_id, "removed": removed}
 

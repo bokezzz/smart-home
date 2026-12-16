@@ -459,3 +459,44 @@ def test_reporter_tracks_dynamically_synced_and_unregistered_devices() -> None:
     assert "/api/internal/devices/dev-dyn-1/report" not in reported_paths
     asyncio.run(client.aclose())
 
+
+def test_three_backend_house_presets_switch_and_control(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        headers = _login_headers(client)
+
+        presets = client.get("/api/floorplan/presets", headers=headers).json()["data"]
+        assert [p["preset_id"] for p in presets] == ["demo-120", "demo-240", "demo-320"]
+        assert presets[0]["active"] is True
+
+        # 切换到 240㎡ 复杂大单层（10 房间 / 16 设备 / 厨房 4500W）
+        sw240 = client.post("/api/floorplan/presets/demo-240/activate", headers=headers).json()
+        assert sw240["code"] == 0
+        assert len(sw240["data"]["floorplan"]["rooms"]) == 10
+        on_din = client.post(
+            "/api/devices/f240-dev-l-st/commands",
+            headers=headers,
+            json={"deviceId": "f240-dev-l-st", "capability": "power", "value": True, "requestId": "f240-st-1"},
+        ).json()
+        assert on_din["code"] == 0 and on_din["data"]["state"]["power"] is True
+
+        # 切换到 320㎡ 复杂大双层别墅（2 个楼层 floor-1/floor-2，共 10 房间 / 16 设备）
+        sw320 = client.post("/api/floorplan/presets/demo-320/activate", headers=headers).json()
+        assert sw320["code"] == 0
+        rooms_320 = sw320["data"]["floorplan"]["rooms"]
+        assert len(rooms_320) == 10
+        assert {r["floor_id"] for r in rooms_320} == {"floor-1", "floor-2"}
+        on_f2 = client.post(
+            "/api/devices/v320-dev-l-f2m/commands",
+            headers=headers,
+            json={"deviceId": "v320-dev-l-f2m", "capability": "power", "value": True, "requestId": "v320-m-1"},
+        ).json()
+        assert on_f2["code"] == 0 and on_f2["data"]["state"]["power"] is True
+
+        # 切回 120㎡ 标准演示住宅
+        sw120 = client.post("/api/floorplan/presets/demo-120/activate", headers=headers).json()
+        assert sw120["code"] == 0
+        assert len(sw120["data"]["floorplan"]["rooms"]) == 5
+
+

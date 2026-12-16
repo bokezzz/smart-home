@@ -47,10 +47,12 @@ class BackendReporter:
         token: str,
         interval_seconds: float = DEFAULT_INTERVAL_SECONDS,
         client: httpx.AsyncClient | None = None,
+        device_rooms: dict[str, str] | None = None,
     ) -> None:
         self._device_engine = device_engine
         self._env_engine = env_engine
         self._faults = fault_injector
+        self._device_rooms = device_rooms if device_rooms is not None else {}
         self._base_url = backend_base_url.rstrip("/")
         self._token = token
         self._interval = float(interval_seconds)
@@ -66,6 +68,8 @@ class BackendReporter:
             meta = dict(DEVICES.get(device_id, {}))
             if not meta.get("type_id"):
                 meta["type_id"] = self._device_engine.get_type(device_id)
+            if device_id in self._device_rooms:
+                meta["room_id"] = self._device_rooms[device_id]
             active[device_id] = meta
         return active
 

@@ -55,6 +55,10 @@ class DeviceGateway(ABC):
         """从设备层幂等注销设备。"""
         return True
 
+    async def sync_rooms(self, room_ids: list[str]) -> bool:
+        """向设备层同步当前活跃户型的房间列表（用于环境模拟演进对齐）。"""
+        return True
+
     async def get_device_state(self, device_id: str) -> dict[str, Any] | None:
         """查询设备层当前真实状态（用于指令超时后的结果核对）。"""
         return None

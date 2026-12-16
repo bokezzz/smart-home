@@ -799,3 +799,207 @@ body,
   padding-top: 4px;
   border-top: 1px solid rgba(0, 0, 0, 0.05);
 }
+
+.sh-scene-pill {
+  max-width: 560px;
+  padding: 7px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12);
+  pointer-events: auto;
+}
+
+.sh-scene-pill-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sh-scene-detail {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sh-scene-detail-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--glass-text-secondary);
+}
+
+.sh-scene-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.sh-scene-detail-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--glass-text-primary);
+}
+
+/* 场景卡片就地展开区 & 液态玻璃自定义下拉选择器 */
+.scene-card-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  transition: box-shadow 0.2s var(--glass-ease), background-color 0.2s ease;
+}
+
+.scene-card-wrap.expanded {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+.scene-card-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scene-action-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  transition: background-color 0.14s ease;
+}
+
+.scene-action-row:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.glass-select {
+  position: relative;
+  display: inline-flex;
+}
+
+.glass-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 96px;
+  padding: 6px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--glass-text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.glass-select-trigger:hover,
+.glass-select-trigger.open {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
+}
+
+.glass-select-caret {
+  font-size: 10px;
+  color: var(--glass-text-muted);
+  transition: transform 0.16s ease;
+}
+
+.glass-select-trigger.open .glass-select-caret {
+  transform: rotate(180deg);
+}
+
+.glass-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 100%;
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.glass-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--glass-text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.glass-select-option:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.glass-select-option.selected {
+  background: rgba(29, 29, 31, 0.08);
+  font-weight: 600;
+}
+
+.glass-unit-input {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 11px;
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  background: rgba(255, 255, 255, 0.85);
+  padding: 0 9px;
+  gap: 4px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.glass-unit-input:focus-within {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.24);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.glass-unit-input input {
+  border: none;
+  outline: none;
+  background: transparent;
+  width: 56px;
+  padding: 6px 0;
+  font-size: 12.5px;
+  color: var(--glass-text-primary);
+}
+
+.glass-unit-input span {
+  font-size: 11px;
+  color: var(--glass-text-muted);
+}

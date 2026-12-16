@@ -48,6 +48,9 @@ export const apiClient = {
     }),
   getMe: () => request(API_ENDPOINTS.me),
   getFloorplan: () => request(API_ENDPOINTS.floorplan),
+  listFloorplanPresets: () => request(API_ENDPOINTS.floorplanPresets),
+  activateFloorplanPreset: (presetId) =>
+    request(API_ENDPOINTS.activateFloorplanPreset(presetId), { method: "POST", body: JSON.stringify({}) }),
   saveFloorplan: (payload) =>
     request(API_ENDPOINTS.floorplan, { method: "PUT", body: JSON.stringify(payload) }),
   listRooms: () => request(API_ENDPOINTS.rooms),
