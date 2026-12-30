@@ -280,6 +280,48 @@ class DeviceExecutionService:
         if manual_override_until is None and on_manual is not None and room_id:
             manual_override_until = on_manual(room_id)
 
+        if source == "manual" and room_id:
+            self.adaptive_engine.mark_room_occupied(room_id)
+            try:
+                await self.dispatcher.gateway.update_room_occupancy({room_id: True})
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("手动操作同步房间 %s 人体存在状态失败: %s", room_id, exc)
+            try:
+                latest_env = device_repo.get_latest_env() or {}
+                room_env = next(
+                    (
+                        r
+                        for r in (latest_env.get("rooms") or [])
+                        if isinstance(r, dict) and str(r.get("room_id") or "") == room_id
+                    ),
+                    None,
+                )
+                if room_env is not None and room_env.get("occupancy") is not True:
+                    device_repo.save_env_snapshot(
+                        {
+                            "room_id": room_id,
+                            "season": latest_env.get("season") or "summer",
+                            "outdoor_temp": latest_env.get("outdoor_temp"),
+                            "temp": room_env.get("temp"),
+                            "humidity": room_env.get("humidity"),
+                            "illuminance": room_env.get("illuminance"),
+                            "occupancy": True,
+                            "sensor_online": bool(room_env.get("sensor_online", True)),
+                        }
+                    )
+                    if self.ws_manager is not None:
+                        refreshed_env = device_repo.get_latest_env() or {}
+                        await self.ws_manager.broadcast(
+                            "env_updated",
+                            {
+                                "season": refreshed_env.get("season"),
+                                "outdoor_temp": refreshed_env.get("outdoor_temp"),
+                                "rooms": refreshed_env.get("rooms") or [],
+                            },
+                        )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("手动操作回写房间 %s 在场快照失败: %s", room_id, exc)
+
         if updated is not None and self.ws_manager is not None:
             await self.ws_manager.broadcast(
                 "device_state_updated",

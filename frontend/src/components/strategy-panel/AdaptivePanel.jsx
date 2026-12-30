@@ -17,7 +17,14 @@ function formatLocalTime(isoRaw) {
   return dt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function AdaptivePanel({ envData, adaptiveStatus, roomsById = {}, onReleaseOverride }) {
+export function AdaptivePanel({
+  envData,
+  adaptiveStatus,
+  roomsById = {},
+  onReleaseOverride,
+  onToggleOccupancy,
+  busyOccupancyRoomId = null,
+}) {
   const roomsEnv = envData?.rooms || [];
   const overrides = adaptiveStatus?.manual_overrides || {};
   const overrideEntries = Object.entries(overrides);
@@ -59,14 +66,41 @@ export function AdaptivePanel({ envData, adaptiveStatus, roomsById = {}, onRelea
         </p>
       ) : (
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          {roomsEnv.map((r) => (
-            <div key={r.room_id} className="param-item" style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-              <span>{r.room_name || roomsById[r.room_id]?.name || r.room_id}</span>
-              <span className="tabular">
-                {r.temp ?? "--"}℃ · {r.humidity ?? "--"}% · {r.occupancy ? "有人" : "无人"}
-              </span>
-            </div>
-          ))}
+          {roomsEnv.map((r) => {
+            const roomName = r.room_name || roomsById[r.room_id]?.name || r.room_id;
+            const occupied = Boolean(r.occupancy);
+            return (
+              <div
+                key={r.room_id}
+                className="param-item"
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}
+              >
+                <span>{roomName}</span>
+                <span className="tabular" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span>
+                    {r.temp ?? "--"}℃ · {r.humidity ?? "--"}%
+                  </span>
+                  <button
+                    type="button"
+                    className={occupied ? "chip ok" : "chip"}
+                    disabled={busyOccupancyRoomId === r.room_id}
+                    aria-label={`切换${roomName}人体感应状态，当前${occupied ? "有人" : "无人"}`}
+                    title="点击切换房间人体存在感应状态"
+                    onClick={() => onToggleOccupancy?.(r.room_id, !occupied)}
+                    style={{
+                      cursor: busyOccupancyRoomId === r.room_id ? "wait" : "pointer",
+                      fontWeight: occupied ? 600 : 400,
+                      background: occupied ? "rgba(52, 199, 89, 0.14)" : undefined,
+                      borderColor: occupied ? "rgba(52, 199, 89, 0.42)" : undefined,
+                      padding: "2px 8px",
+                    }}
+                  >
+                    {occupied ? "有人" : "无人"}
+                  </button>
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

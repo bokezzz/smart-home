@@ -566,3 +566,164 @@ def test_manual_ac_power_triggers_manual_override(monkeypatch: Any) -> None:
         assert "room-living" in overrides
 
 
+# ---------------------------------------------------------------------------
+# 智能人体存在检测与在场联动回归测试
+# ---------------------------------------------------------------------------
+
+
+def test_env_engine_sync_rooms_marks_living_areas_occupied() -> None:
+    from simulator.env_engine import EnvironmentEngine
+
+    env = EnvironmentEngine()
+    env.sync_rooms(
+        [
+            "v320-f1-bath",
+            "v320-f1-dining",
+            "v320-f1-kitchen",
+            "v320-f1-living",
+            "v320-f1-media",
+            "v320-f2-guest",
+            "v320-f2-lounge",
+            "v320-f2-master",
+            "v320-f2-mbath",
+            "v320-f2-study",
+        ]
+    )
+    assert env.room_reading("v320-f1-living")["occupancy"] is True
+    assert env.room_reading("v320-f2-lounge")["occupancy"] is True
+    assert env.room_reading("v320-f2-master")["occupancy"] is True
+    assert env.room_reading("v320-f1-dining")["occupancy"] is True
+    assert env.room_reading("v320-f1-kitchen")["occupancy"] is True
+    assert env.room_reading("v320-f2-study")["occupancy"] is True
+    assert env.room_reading("v320-f1-bath")["occupancy"] is False
+    assert env.room_reading("v320-f2-mbath")["occupancy"] is False
+    assert env.room_reading("v320-f1-media")["occupancy"] is False
+
+    # 无主要生活区关键词时，至少保留首个房间为有人
+    env_custom = EnvironmentEngine()
+    env_custom.sync_rooms(["custom-a", "custom-b"])
+    assert env_custom.room_reading("custom-a")["occupancy"] is True
+    assert env_custom.room_reading("custom-b")["occupancy"] is False
+
+
+def test_scene_home_and_away_sync_room_occupancy_and_prevent_e1_cutoff(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        headers = _login_headers(client)
+        engine: AdaptiveEngine = app.state.adaptive_engine
+        device_repo: SQLiteDeviceStateRepository = app.state.device_repo
+
+        # 模拟房间已持续无人超过 15 分钟
+        past = datetime.now(timezone.utc) - timedelta(minutes=15)
+        engine._unoccupied_since["room-living"] = past
+        engine._unoccupied_since["room-bath"] = past
+        device_repo.save_env_snapshot(
+            {
+                "room_id": "room-living",
+                "season": "summer",
+                "outdoor_temp": 34.0,
+                "temp": 31.0,
+                "humidity": 65.0,
+                "illuminance": 220.0,
+                "occupancy": False,
+                "sensor_online": True,
+            }
+        )
+
+        home_resp = client.post("/api/scenes/scene-home/trigger", headers=headers)
+        assert home_resp.status_code == 200
+        assert home_resp.json()["code"] == 0
+
+        env_after_home = client.get("/api/env/latest", headers=headers).json()["data"]
+        rooms_after_home = {r["room_id"]: r for r in env_after_home["rooms"]}
+        assert rooms_after_home["room-living"]["occupancy"] is True
+        assert "room-living" not in engine.get_unoccupied_since()
+
+        # 紧接着执行 E1 自适应评估，回家模式开启的客厅设备不应被无人节能关闭
+        adapt_resp = client.post("/api/adaptive/apply", headers=headers, json={"dry_run": False})
+        assert adapt_resp.status_code == 200
+        assert adapt_resp.json()["code"] == 0
+        living_actions = [
+            a for a in adapt_resp.json()["data"]["actions"]
+            if a.get("roomId") == "room-living" and a.get("rule") == "E1-R3"
+        ]
+        assert living_actions == []
+
+        # 触发离家模式后，全部房间应切换为无人
+        away_resp = client.post("/api/scenes/scene-away/trigger", headers=headers)
+        assert away_resp.status_code == 200
+        assert away_resp.json()["code"] == 0
+        env_after_away = client.get("/api/env/latest", headers=headers).json()["data"]
+        assert all(r["occupancy"] is False for r in env_after_away["rooms"])
+
+
+def test_room_occupancy_api_toggle_and_manual_presence_inference(monkeypatch: Any) -> None:
+    synced_occupancy: list[dict[str, bool]] = []
+
+    class _TrackingGateway(MockDeviceGateway):
+        async def update_room_occupancy(self, room_occupancy: dict[str, bool]) -> bool:
+            synced_occupancy.append(dict(room_occupancy))
+            return True
+
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        gw = _TrackingGateway()
+        app.state.gateway = gw
+        app.state.dispatcher.gateway = gw
+        headers = _login_headers(client)
+        engine: AdaptiveEngine = app.state.adaptive_engine
+
+        # 不存在的房间返回 4040
+        missing = client.put(
+            "/api/env/rooms/room-does-not-exist/occupancy",
+            headers=headers,
+            json={"occupied": True},
+        )
+        assert missing.status_code == 200
+        assert missing.json()["code"] == 4040
+
+        # 切换为无人 → 落库 + 同步网关 + 记录无人计时
+        off_resp = client.put(
+            "/api/env/rooms/room-living/occupancy",
+            headers=headers,
+            json={"occupied": False},
+        )
+        assert off_resp.status_code == 200
+        assert off_resp.json()["code"] == 0
+        assert off_resp.json()["data"]["occupied"] is False
+        assert {"room-living": False} in synced_occupancy
+        st_off = client.get("/api/adaptive/status", headers=headers).json()["data"]
+        assert "room-living" in st_off["unoccupied_since"]
+
+        # 手动控制该房间设备 → 自动推断有人、清除无人计时并同步网关
+        cmd_resp = client.post(
+            "/api/devices/dev-light-living/commands",
+            headers=headers,
+            json={
+                "deviceId": "dev-light-living",
+                "capability": "power",
+                "value": True,
+                "requestId": "occ-manual-1",
+            },
+        )
+        assert cmd_resp.status_code == 200
+        assert cmd_resp.json()["code"] == 0
+        assert "room-living" not in engine.get_unoccupied_since()
+        assert {"room-living": True} in synced_occupancy
+        env_rooms = {
+            r["room_id"]: r for r in client.get("/api/env/latest", headers=headers).json()["data"]["rooms"]
+        }
+        assert env_rooms["room-living"]["occupancy"] is True
+
+        # 再通过 API 切换无人后切回有人，验证 adaptive 字段与状态返回
+        client.put("/api/env/rooms/room-living/occupancy", headers=headers, json={"occupied": False})
+        on_resp = client.put("/api/env/rooms/room-living/occupancy", headers=headers, json={"occupied": True})
+        assert on_resp.status_code == 200
+        assert on_resp.json()["code"] == 0
+        assert on_resp.json()["data"]["occupied"] is True
+        assert on_resp.json()["data"]["adaptive"] is not None
+        assert "room-living" not in engine.get_unoccupied_since()
+
+

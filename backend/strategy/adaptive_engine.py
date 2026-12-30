@@ -108,6 +108,19 @@ class AdaptiveEngine:
     def release_manual_override(self, room_id: str) -> None:
         self._manual_overrides.pop(room_id, None)
 
+    def mark_room_occupied(self, room_id: str) -> None:
+        """检测到房间有人时清除持续无人计时，避免随后误触发 E1 无人节能关闭。"""
+        if room_id:
+            self._unoccupied_since.pop(room_id, None)
+
+    def mark_room_unoccupied(self, room_id: str, now: datetime | None = None) -> None:
+        """房间切为无人时开始记录无人起始时刻（已存在时保持原起点）。"""
+        if room_id and room_id not in self._unoccupied_since:
+            self._unoccupied_since[room_id] = now or datetime.now(timezone.utc)
+
+    def get_unoccupied_since(self) -> dict[str, str]:
+        return {room_id: since.isoformat() for room_id, since in self._unoccupied_since.items()}
+
     def is_overridden(self, room_id: str) -> bool:
         until = self._manual_overrides.get(room_id)
         if until is None:

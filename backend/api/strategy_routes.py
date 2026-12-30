@@ -27,6 +27,7 @@ POST /api/adaptive/override/release 提前释放房间手动接管
 from __future__ import annotations
 
 import logging
+import sqlite3
 import uuid
 from typing import Any
 
@@ -169,6 +170,10 @@ class OverrideReleasePayload(BaseModel):
     room_id: str = Field(min_length=1)
 
 
+class RoomOccupancyPayload(BaseModel):
+    occupied: bool = Field(description="该房间是否检测到有人")
+
+
 class AdaptiveApplyPayload(BaseModel):
     """``POST /api/adaptive/apply``：按房间预演或真实下发 E1 自适应动作。"""
 
@@ -266,6 +271,84 @@ async def delete_scene(
     return ApiResponse(data={"scene_id": scene_id, "deleted": True})
 
 
+async def _apply_rooms_occupancy(
+    room_occupancy: dict[str, bool],
+    *,
+    engine: AdaptiveEngine,
+    device_repo: DeviceStateRepository,
+    dispatcher: CommandDispatcher | None,
+    ws_manager: WSManager | None,
+) -> dict[str, Any]:
+    cleaned = {str(rid).strip(): bool(val) for rid, val in room_occupancy.items() if str(rid).strip()}
+    if not cleaned:
+        return device_repo.get_latest_env() or {}
+
+    for rid, occupied in cleaned.items():
+        if occupied:
+            engine.mark_room_occupied(rid)
+        else:
+            engine.mark_room_unoccupied(rid)
+
+    if dispatcher is not None:
+        try:
+            await dispatcher.gateway.update_room_occupancy(cleaned)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("同步房间人体存在状态至设备层失败: %s", exc)
+
+    latest = device_repo.get_latest_env() or {}
+    existing_rooms = {
+        str(r.get("room_id") or ""): r
+        for r in (latest.get("rooms") or [])
+        if isinstance(r, dict) and r.get("room_id")
+    }
+    season = str(latest.get("season") or "summer")
+    outdoor_temp = latest.get("outdoor_temp")
+
+    for rid, occupied in cleaned.items():
+        cur = existing_rooms.get(rid) or {}
+        try:
+            device_repo.save_env_snapshot(
+                {
+                    "room_id": rid,
+                    "season": season,
+                    "outdoor_temp": outdoor_temp,
+                    "temp": cur.get("temp", 26.0),
+                    "humidity": cur.get("humidity", 60.0),
+                    "illuminance": cur.get("illuminance", 260.0),
+                    "occupancy": occupied,
+                    "sensor_online": bool(cur.get("sensor_online", True)),
+                }
+            )
+        except (sqlite3.IntegrityError, ValueError) as exc:
+            logger.warning("写入房间 %s 人体存在快照跳过: %s", rid, exc)
+
+    refreshed = device_repo.get_latest_env() or {}
+    if ws_manager is not None:
+        await ws_manager.broadcast(
+            "env_updated",
+            {
+                "season": refreshed.get("season"),
+                "outdoor_temp": refreshed.get("outdoor_temp"),
+                "rooms": refreshed.get("rooms") or [],
+            },
+        )
+    return refreshed
+
+
+def _room_exists(request: Request, device_repo: DeviceStateRepository, room_id: str) -> bool:
+    conn = getattr(request.app.state, "db_conn", None)
+    if conn is not None:
+        row = conn.execute("SELECT 1 FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
+        return row is not None
+    env_rooms = {
+        str(r.get("room_id") or "")
+        for r in ((device_repo.get_latest_env() or {}).get("rooms") or [])
+        if isinstance(r, dict)
+    }
+    dev_rooms = {str(d.get("room_id") or "") for d in device_repo.list_devices()}
+    return room_id in (env_rooms | dev_rooms)
+
+
 @router.post("/scenes/{scene_id}/trigger", response_model=ApiResponse[dict[str, Any]], summary="一键触发场景")
 async def trigger_scene(
     scene_id: str,
@@ -284,11 +367,55 @@ async def trigger_scene(
     devices = device_repo.list_devices()
     devices_by_id = {str(d["device_id"]): d for d in devices}
     env = device_repo.get_latest_env() or {}
+    ws_manager = _get_ws_manager(request)
+    engine_adaptive = _get_adaptive_engine(request)
+
+    if scene_id == "scene-away":
+        all_room_ids = {
+            str(r.get("room_id") or "")
+            for r in (env.get("rooms") or [])
+            if isinstance(r, dict) and r.get("room_id")
+        } | {str(d.get("room_id") or "") for d in devices if d.get("room_id")}
+        if all_room_ids:
+            env = await _apply_rooms_occupancy(
+                {rid: False for rid in all_room_ids},
+                engine=engine_adaptive,
+                device_repo=device_repo,
+                dispatcher=dispatcher,
+                ws_manager=ws_manager,
+            )
+    else:
+        occupied_room_ids: set[str] = set()
+        for act in (scene.get("config") or {}).get("actions") or []:
+            if not isinstance(act, dict):
+                continue
+            if act.get("capability") == "power" and act.get("value") is True:
+                dev_id = str(act.get("deviceId") or act.get("device_id") or "")
+                room_id = str((devices_by_id.get(dev_id) or {}).get("room_id") or "")
+                if room_id:
+                    occupied_room_ids.add(room_id)
+        if scene_id == "scene-home":
+            candidate_rooms = {
+                str(r.get("room_id") or "")
+                for r in (env.get("rooms") or [])
+                if isinstance(r, dict) and r.get("room_id")
+            } | {str(d.get("room_id") or "") for d in devices if d.get("room_id")}
+            for rid in candidate_rooms:
+                if "living" in rid.lower():
+                    occupied_room_ids.add(rid)
+        if occupied_room_ids:
+            env = await _apply_rooms_occupancy(
+                {rid: True for rid in occupied_room_ids},
+                engine=engine_adaptive,
+                device_repo=device_repo,
+                dispatcher=dispatcher,
+                ws_manager=ws_manager,
+            )
+
     if not env.get("rooms"):
         logger.warning("触发场景 %s 时缺少环境数据，温控按默认夏季参数评估", scene_id)
         env = {"season": "summer", "outdoor_temp": 30.0, "rooms": []}
 
-    ws_manager = _get_ws_manager(request)
     exec_svc = get_execution_service(request)
 
     async def _exec_scene_cmd(cmd: DeviceCommandRequest, sim_now: Any) -> dict[str, Any]:
@@ -330,6 +457,52 @@ async def env_latest(device_repo: DeviceStateRepository = Depends(get_device_rep
     return ApiResponse(data=device_repo.get_latest_env() or {})
 
 
+@router.put(
+    "/env/rooms/{room_id}/occupancy",
+    response_model=ApiResponse[dict[str, Any]],
+    summary="更新房间人体存在感应状态",
+)
+async def update_room_occupancy(
+    room_id: str,
+    payload: RoomOccupancyPayload,
+    request: Request,
+    rule_repo: RuleConfigRepository = Depends(get_rule_repo),
+    device_repo: DeviceStateRepository = Depends(get_device_repo),
+) -> ApiResponse[dict[str, Any]]:
+    clean_room_id = room_id.strip()
+    if not clean_room_id or not _room_exists(request, device_repo, clean_room_id):
+        return ApiResponse(code=4040, message=f"房间不存在: {room_id}", data=None)
+
+    engine = _get_adaptive_engine(request)
+    updated_env = await _apply_rooms_occupancy(
+        {clean_room_id: payload.occupied},
+        engine=engine,
+        device_repo=device_repo,
+        dispatcher=_get_dispatcher(request),
+        ws_manager=_get_ws_manager(request),
+    )
+
+    adaptive_summary: dict[str, Any] | None = None
+    if payload.occupied:
+        adaptive_summary = await run_adaptive_for_rooms(
+            engine=engine,
+            exec_svc=get_execution_service(request),
+            device_repo=device_repo,
+            rule_repo=rule_repo,
+            room_ids=[clean_room_id],
+            dry_run=False,
+        )
+
+    return ApiResponse(
+        data={
+            "room_id": clean_room_id,
+            "occupied": payload.occupied,
+            "env": updated_env,
+            "adaptive": adaptive_summary,
+        }
+    )
+
+
 @router.get("/adaptive/status", response_model=ApiResponse[dict[str, Any]], summary="E1 自适应状态")
 async def adaptive_status(
     request: Request,
@@ -346,6 +519,7 @@ async def adaptive_status(
             "priority": list(_CONFLICT_PRIORITY),
             "override_minutes": getattr(engine, "override_minutes", 30),
             "manual_overrides": overrides,
+            "unoccupied_since": engine.get_unoccupied_since(),
             "env": device_repo.get_latest_env() or {},
             "updated_at": config.get("updated_at"),
         }

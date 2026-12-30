@@ -21,6 +21,7 @@ export const API_ENDPOINTS = {
   powerSummary: "/api/power/summary",
   powerConfig: "/api/power/config",
   envLatest: "/api/env/latest",
+  roomOccupancy: (roomId) => `/api/env/rooms/${encodeURIComponent(roomId)}/occupancy`,
   adaptiveStatus: "/api/adaptive/status",
   adaptiveConfig: "/api/adaptive/config",
   adaptiveRelease: "/api/adaptive/override/release",

@@ -70,6 +70,15 @@ class EnvironmentEngine:
     def set_room(self, room_id: str, **fields: Any) -> None:
         self._patch_room(room_id, fields)
 
+    @staticmethod
+    def _default_occupied(room_id: str) -> bool:
+        """主要生活区默认初始化为有人，避免多房间大户型或重启后被 E1 无人节能误关。"""
+        lowered = room_id.lower()
+        return any(
+            keyword in lowered
+            for keyword in ("living", "lounge", "dining", "study", "kitchen", "master")
+        )
+
     def sync_rooms(self, room_ids: list[str]) -> list[str]:
         """按当前活跃户型的房间列表对齐环境引擎，避免切换户型后继续上报旧房间触发外键报错。"""
         clean_ids = [str(rid).strip() for rid in room_ids if str(rid).strip()]
@@ -87,8 +96,11 @@ class EnvironmentEngine:
                     "temp": round(28.5 + (idx % 3) * 0.6, 1),
                     "humidity": float(58 + (idx % 4) * 5),
                     "illuminance": float(180 + (idx % 5) * 60),
-                    "occupancy": idx == 0,
+                    "occupancy": self._default_occupied(rid),
                 }
+        if not any(bool(room.get("occupancy")) for room in next_rooms.values()):
+            first_id = clean_ids[0]
+            next_rooms[first_id]["occupancy"] = True
         self.rooms = next_rooms
         return list(self.rooms.keys())
 

@@ -119,6 +119,11 @@ export const apiClient = {
   triggerScene: (id) =>
     request(API_ENDPOINTS.sceneTrigger(id), { method: "POST", body: JSON.stringify({}) }),
   getEnvLatest: () => request(API_ENDPOINTS.envLatest),
+  setRoomOccupancy: (roomId, occupied) =>
+    request(API_ENDPOINTS.roomOccupancy(roomId), {
+      method: "PUT",
+      body: JSON.stringify({ occupied: Boolean(occupied) }),
+    }),
   getAdaptiveStatus: () => request(API_ENDPOINTS.adaptiveStatus),
   releaseAdaptiveOverride: (roomId) =>
     request(API_ENDPOINTS.adaptiveRelease, {

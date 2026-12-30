@@ -78,6 +78,17 @@ class HttpSimulatorGateway(DeviceGateway):
         except httpx.HTTPError:
             return False
 
+    async def update_room_occupancy(self, room_occupancy: dict[str, bool]) -> bool:
+        cleaned = {str(rid).strip(): bool(val) for rid, val in room_occupancy.items() if str(rid).strip()}
+        if not cleaned:
+            return True
+        payload = {"rooms": {rid: {"occupancy": val} for rid, val in cleaned.items()}}
+        try:
+            resp = await self._client.post("/sim/env/override", json=payload)
+            return resp.status_code == 200
+        except httpx.HTTPError:
+            return False
+
     async def get_device_state(self, device_id: str) -> dict[str, Any] | None:
         try:
             resp = await self._client.get(f"/sim/devices/{device_id}")

@@ -55,6 +55,7 @@ export function WorkspacePage() {
   const [selectedId, setSelectedId] = useState(null);
   const [powerAlert, setPowerAlert] = useState(null);
   const [busyCap, setBusyCap] = useState(null);
+  const [busyOccupancyRoomId, setBusyOccupancyRoomId] = useState(null);
   const [wsStatus, setWsStatus] = useState("disconnected");
   const [toast, setToast] = useState(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
@@ -572,6 +573,28 @@ export function WorkspacePage() {
             envData={envData}
             adaptiveStatus={adaptiveStatus}
             roomsById={roomsById}
+            busyOccupancyRoomId={busyOccupancyRoomId}
+            onToggleOccupancy={async (roomId, occupied) => {
+              setBusyOccupancyRoomId(roomId);
+              try {
+                const res = await apiClient.setRoomOccupancy(roomId, occupied);
+                if (res?.code === 0) {
+                  if (res.data?.env) setEnvData(res.data.env);
+                  refreshAdaptiveStatus();
+                  refreshDevicesAndPower();
+                  const rName = roomsById[roomId]?.name || roomId;
+                  showToast(`${rName}已检测为${occupied ? "有人" : "无人"}`);
+                } else {
+                  showToast(res?.message || "切换人体感应状态失败");
+                }
+              } catch (err) {
+                if (err?.status !== 401) {
+                  showToast(err?.message || "切换人体感应状态失败，请重试");
+                }
+              } finally {
+                setBusyOccupancyRoomId(null);
+              }
+            }}
             onReleaseOverride={async (roomId) => {
               try {
                 await apiClient.releaseAdaptiveOverride(roomId);

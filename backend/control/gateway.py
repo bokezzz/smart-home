@@ -59,6 +59,10 @@ class DeviceGateway(ABC):
         """向设备层同步当前活跃户型的房间列表（用于环境模拟演进对齐）。"""
         return True
 
+    async def update_room_occupancy(self, room_occupancy: dict[str, bool]) -> bool:
+        """向设备层同步房间人体存在传感器状态（用于场景/手动操作在场联动与界面感应切换）。"""
+        return True
+
     async def get_device_state(self, device_id: str) -> dict[str, Any] | None:
         """查询设备层当前真实状态（用于指令超时后的结果核对）。"""
         return None
