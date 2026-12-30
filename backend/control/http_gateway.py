@@ -40,8 +40,8 @@ class HttpSimulatorGateway(DeviceGateway):
     async def sync_device(self, device: dict[str, Any]) -> bool:
         return await self.sync_all_devices([device])
 
-    async def sync_all_devices(self, devices: list[dict[str, Any]]) -> bool:
-        if not devices:
+    async def sync_all_devices(self, devices: list[dict[str, Any]], *, replace: bool = False) -> bool:
+        if not devices and not replace:
             return True
         payload = {
             "devices": [
@@ -55,7 +55,8 @@ class HttpSimulatorGateway(DeviceGateway):
                 }
                 for d in devices
                 if d.get("device_id")
-            ]
+            ],
+            "replace": replace,
         }
         try:
             resp = await self._client.post("/sim/devices/sync", json=payload)

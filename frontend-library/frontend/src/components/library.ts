@@ -445,7 +445,7 @@ export class FurnitureLibrary extends LitElement {
       }
       .fp3d-chip.on {
         background: var(--fp3d-accent);
-        color: #041018;
+        color: var(--fp3d-accent-text, #ffffff);
         border-color: var(--fp3d-accent);
         font-weight: 600;
       }
@@ -668,7 +668,7 @@ export class FurnitureLibrary extends LitElement {
         cursor: pointer;
       }
       .fp3d-lib-detail-shop {
-        color: #041018;
+        color: var(--fp3d-accent-text, #ffffff);
         background: var(--fp3d-accent);
         border: 1px solid var(--fp3d-accent);
         font-weight: 600;

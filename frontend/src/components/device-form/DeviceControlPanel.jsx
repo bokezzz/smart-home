@@ -12,6 +12,7 @@ const CIRCUIT_NAMES = {
 
 export function DeviceControlPanel({
   selectedItem,
+  roomName,
   device,
   deviceType,
   powerAlert,
@@ -48,7 +49,7 @@ export function DeviceControlPanel({
         <div>
           <h3 className="panel-title">{selectedItem.name}</h3>
           <div className="brand-sub">
-            坐标 ({selectedItem.x}m, {selectedItem.y}m) · {CIRCUIT_NAMES[selectedItem.circuit] || "普通静物"}
+            {roomName || "未分配房间"} · {CIRCUIT_NAMES[selectedItem.circuit] || "普通静物"}
           </div>
         </div>
         {isSmart && (

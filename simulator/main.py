@@ -142,6 +142,7 @@ class DeviceSyncItem(BaseModel):
 
 class DeviceSyncPayload(BaseModel):
     devices: list[DeviceSyncItem] = Field(default_factory=list)
+    replace: bool = False
 
 
 class RoomSyncPayload(BaseModel):
@@ -249,8 +250,23 @@ async def sync_devices(payload: DeviceSyncPayload) -> dict[str, Any]:
         if item.room_id:
             device_rooms[item.device_id] = item.room_id
         synced.append(item.device_id)
-    logger.info("模拟器已幂等同步 %d 台设备: %s", len(synced), synced)
-    return {"synced": synced, "count": len(synced)}
+    removed: list[str] = []
+    if payload.replace:
+        synced_set = set(synced)
+        for old_id in list(device_engine.device_ids()):
+            if old_id not in synced_set:
+                device_engine.unregister_device(old_id)
+                device_rooms.pop(old_id, None)
+                fault_injector.set_fault(old_id, "none")
+                removed.append(old_id)
+    logger.info(
+        "模拟器已幂等同步 %d 台设备 (replace=%s, 移除 %d 台): %s",
+        len(synced),
+        payload.replace,
+        len(removed),
+        synced,
+    )
+    return {"synced": synced, "count": len(synced), "removed": removed}
 
 
 @app.post("/sim/rooms/sync")

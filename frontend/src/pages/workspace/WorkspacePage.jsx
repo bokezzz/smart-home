@@ -503,7 +503,7 @@ export function WorkspacePage() {
           </div>
         )}
 
-        <div className="sh-float-pill" style={{ padding: "5px 12px" }}>
+        <div className="sh-float-pill sh-power-pill">
           <PowerSafetyBar summary={powerSummary} wsStatus={wsStatus} />
         </div>
 
@@ -555,6 +555,7 @@ export function WorkspacePage() {
         <div className="sh-drawer-body">
           <DeviceControlPanel
             selectedItem={selectedItem}
+            roomName={selectedItem?.room_id ? (roomsById[selectedItem.room_id]?.name || selectedItem.room_id) : "未分配房间"}
             device={selectedItem?.device_id ? devicesById[selectedItem.device_id] : null}
             deviceType={selectedItem ? typesById[selectedItem.type_id] : null}
             powerAlert={powerAlert}
@@ -631,6 +632,7 @@ export function WorkspacePage() {
         open={inventoryOpen}
         rooms={floorplan?.rooms || []}
         types={types}
+        initialItems={floorplan?.furniture || []}
         devicesById={devicesById}
         onSendCommand={handleSendCommand}
         onLocateIn3D={handleLocateIn3D}

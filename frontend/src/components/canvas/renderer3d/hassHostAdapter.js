@@ -11,6 +11,70 @@ import { projectBackendToHassModel, translate3DServiceToBackendCommands } from "
 
 let engineLoadPromise = null;
 
+const BG_IMAGE_DB_NAME = "smart_home_np3d_images";
+const BG_IMAGE_STORE_NAME = "images";
+const bgImageMemoryCache = new Map();
+let bgImageDbPromise = null;
+
+function openBgImageDb() {
+  if (bgImageDbPromise) return bgImageDbPromise;
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  bgImageDbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(BG_IMAGE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(BG_IMAGE_STORE_NAME)) {
+          db.createObjectStore(BG_IMAGE_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return bgImageDbPromise;
+}
+
+async function saveBgImage(imageId, dataUrl) {
+  if (!imageId) return;
+  bgImageMemoryCache.set(imageId, dataUrl);
+  const db = await openBgImageDb();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(BG_IMAGE_STORE_NAME, "readwrite");
+      tx.objectStore(BG_IMAGE_STORE_NAME).put(dataUrl, imageId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function loadBgImage(imageId) {
+  if (!imageId) return null;
+  if (bgImageMemoryCache.has(imageId)) return bgImageMemoryCache.get(imageId);
+  const db = await openBgImageDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(BG_IMAGE_STORE_NAME, "readonly");
+      const req = tx.objectStore(BG_IMAGE_STORE_NAME).get(imageId);
+      req.onsuccess = () => {
+        const val = req.result ?? null;
+        if (val) bgImageMemoryCache.set(imageId, val);
+        resolve(val);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 function importRuntimeModule(urlPath) {
   const fullUrl = new URL(urlPath, window.location.origin).href;
   return import(/* @vite-ignore */ fullUrl);
@@ -115,9 +179,9 @@ export function createNeonHostController({
     const { housePresets } = getSnapshot();
     const activeId = getActivePresetId();
     const fallbackPlans = [
-      { preset_id: "demo-120", name: "120㎡ 现代三室两厅", icon: "🏡", floors: 1, rooms: 5 },
-      { preset_id: "demo-240", name: "240㎡ 云端大平层", icon: "🏙️", floors: 1, rooms: 10 },
-      { preset_id: "demo-320", name: "320㎡ 双层独栋别墅", icon: "🏰", floors: 2, rooms: 10 },
+      { preset_id: "demo-120", name: "120㎡ 现代三室两厅", icon: "house", floors: 1, rooms: 5 },
+      { preset_id: "demo-240", name: "240㎡ 云端大平层", icon: "flat", floors: 1, rooms: 10 },
+      { preset_id: "demo-320", name: "320㎡ 双层独栋别墅", icon: "villa", floors: 2, rooms: 10 },
     ];
     const sourceList = housePresets && housePresets.length > 0 ? housePresets : fallbackPlans;
     return {
@@ -129,7 +193,7 @@ export function createNeonHostController({
         return {
           id: p.preset_id,
           name: p.name,
-          icon: p.icon || "🏡",
+          icon: p.icon || "house",
           active: isActive,
           created: null,
           ...sizeInfo,
@@ -217,6 +281,16 @@ export function createNeonHostController({
           case "neonplan3d/plans/update":
           case "neonplan3d/plans/order":
             return null;
+          case "neonplan3d/image/set":
+            await saveBgImage(msg.image_id, msg.data);
+            return { ok: true };
+          case "neonplan3d/image/get": {
+            const data = await loadBgImage(msg.image_id);
+            if (!data) {
+              throw { code: "not_found", message: "image not found" };
+            }
+            return { data };
+          }
           case "neonplan3d/history/list":
             return { snapshots: snapshots.slice().reverse() };
           case "neonplan3d/history/snapshot":

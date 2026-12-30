@@ -34,16 +34,21 @@ def _get_device_repo(request: Request) -> DeviceStateRepository | None:
     return getattr(request.app.state, "device_repo", None)
 
 
-async def _sync_devices_to_gateway(request: Request, device_ids: list[str]) -> bool:
+async def _sync_devices_to_gateway(
+    request: Request,
+    device_ids: list[str],
+    *,
+    replace: bool = False,
+) -> bool:
     """将数据库新写入/更新的智能设备经控制层网关幂等同步至设备层（Repository 绝不发 HTTP）。"""
     gateway = _get_gateway(request)
     device_repo = _get_device_repo(request)
-    if gateway is None or device_repo is None or not device_ids:
+    if gateway is None or device_repo is None or (not replace and not device_ids):
         return True
     devices = [d for dev_id in device_ids if (d := device_repo.get_device(dev_id)) is not None]
-    if not devices:
+    if not devices and not replace:
         return True
-    ok = await gateway.sync_all_devices(devices)
+    ok = await gateway.sync_all_devices(devices, replace=replace)
     if not ok:
         # 同步失败时不伪造在线成功，标记设备离线以便前端准确显示并触发后续自动重同步恢复
         for dev in devices:
@@ -133,7 +138,7 @@ async def switch_floorplan_preset(
     after_dev_ids = [str(f["device_id"]) for f in furn_repo.list_furniture() if f.get("device_id")]
     removed = [d for d in before_dev_ids if d not in set(after_dev_ids)]
     await _remove_devices_from_gateway(request, removed)
-    synced = await _sync_devices_to_gateway(request, after_dev_ids)
+    synced = await _sync_devices_to_gateway(request, after_dev_ids, replace=True)
 
     fp = repo.get_floorplan()
     gateway = _get_gateway(request)

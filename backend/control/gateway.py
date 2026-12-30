@@ -44,7 +44,7 @@ class DeviceGateway(ABC):
         """向设备层幂等注册/同步单台设备及其能力元数据。"""
         return True
 
-    async def sync_all_devices(self, devices: list[dict[str, Any]]) -> bool:
+    async def sync_all_devices(self, devices: list[dict[str, Any]], *, replace: bool = False) -> bool:
         """向设备层批量幂等同步全部智能设备（启动或重启恢复）。"""
         ok = True
         for dev in devices:
@@ -83,6 +83,15 @@ class MockDeviceGateway(DeviceGateway):
         if dev_id and dev_id not in self._states:
             self._states[dev_id] = dict(device.get("state") or {})
         return True
+
+    async def sync_all_devices(self, devices: list[dict[str, Any]], *, replace: bool = False) -> bool:
+        ok = await super().sync_all_devices(devices, replace=replace)
+        if replace:
+            keep_ids = {str(dev.get("device_id") or "") for dev in devices if dev.get("device_id")}
+            for old_id in list(self._states):
+                if old_id not in keep_ids:
+                    self._states.pop(old_id, None)
+        return ok
 
     async def remove_device(self, device_id: str) -> bool:
         self._states.pop(device_id, None)

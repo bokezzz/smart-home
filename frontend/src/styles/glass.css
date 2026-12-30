@@ -442,14 +442,37 @@ body,
   box-shadow: var(--glass-shadow-pill);
 }
 
+.sh-power-pill {
+  padding: 6px 14px;
+  max-width: calc(100vw - 32px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sh-power-pill::-webkit-scrollbar {
+  display: none;
+}
+
 .power-bar-wrap {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 12px;
+  white-space: nowrap;
 }
 
 .power-meter {
-  min-width: 150px;
+  min-width: 248px;
+  flex-shrink: 0;
+}
+
+.power-meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .power-meter-track {
@@ -469,7 +492,8 @@ body,
 .circuit-chips {
   display: flex;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .chip {
@@ -665,13 +689,95 @@ body,
   z-index: 20;
 }
 
-.np3d-theme-pill {
+.override-alert-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--glass-radius-control);
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  background: rgba(217, 119, 6, 0.08);
+  color: #92400e;
+  font-size: 12px;
+}
+
+.np3d-theme-wrap {
   position: fixed;
   left: 16px;
   bottom: 18px;
-  z-index: 44;
-  gap: 5px;
-  padding: 5px 10px;
+  z-index: 46;
+}
+
+.np3d-theme-trigger {
+  gap: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  color: var(--glass-text-primary);
+  font-family: inherit;
+  transition: transform 0.12s var(--glass-ease), background-color 0.15s ease;
+}
+
+.np3d-theme-trigger:hover {
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.np3d-theme-trigger:active {
+  transform: scale(0.97);
+}
+
+.np3d-theme-caret {
+  font-size: 10px;
+  color: var(--glass-text-muted);
+  transition: transform 0.16s ease;
+}
+
+.np3d-theme-caret.open {
+  transform: rotate(180deg);
+}
+
+.np3d-theme-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  min-width: 144px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.np3d-theme-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--glass-text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.np3d-theme-option:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.np3d-theme-option.selected {
+  background: rgba(29, 29, 31, 0.08);
+  font-weight: 600;
 }
 
 /* ===== 场景动态调节依据浮窗（移植自 smart-home-ui.js） ===== */

@@ -33,7 +33,7 @@ export function PowerSafetyBar({ summary, wsStatus }) {
   return (
     <div className="power-bar-wrap">
       <div className="power-meter">
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+        <div className="power-meter-head">
           <span>
             全屋负荷{" "}
             <strong className="tabular">

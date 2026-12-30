@@ -148,11 +148,35 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
   const rawRooms = floorplan?.rooms || [];
   const rawFurniture = floorplan?.furniture || [];
 
-  // 按 floor_id 自动分组，同时支持单层住宅与双层独栋别墅
-  const floorIds =
-    rawRooms.length > 0
-      ? Array.from(new Set(rawRooms.map((r) => r.floor_id || "floor-1"))).sort()
-      : ["floor-1"];
+  // 按 floor_id 自动分组，同时支持单层住宅、双层独栋别墅及自定义楼层顺序/元数据
+  const savedFloorOrder = Array.isArray(structure.np3d_floor_order)
+    ? structure.np3d_floor_order.filter(Boolean)
+    : null;
+  const savedFloorsMeta =
+    structure.np3d_floors && typeof structure.np3d_floors === "object"
+      ? structure.np3d_floors
+      : {};
+  const roomFloorIdsSorted = Array.from(new Set(rawRooms.map((r) => r.floor_id || "floor-1"))).sort();
+  let floorIds;
+  if (savedFloorOrder && savedFloorOrder.length > 0) {
+    const ordered = [];
+    const seen = new Set();
+    for (const fId of savedFloorOrder) {
+      if (!seen.has(fId)) {
+        seen.add(fId);
+        ordered.push(fId);
+      }
+    }
+    for (const fId of roomFloorIdsSorted) {
+      if (!seen.has(fId)) {
+        seen.add(fId);
+        ordered.push(fId);
+      }
+    }
+    floorIds = ordered;
+  } else {
+    floorIds = roomFloorIdsSorted.length > 0 ? roomFloorIdsSorted : ["floor-1"];
+  }
   const roomFloorMap = new Map(rawRooms.map((r) => [r.room_id, r.floor_id || "floor-1"]));
   const floorNames = { "floor-1": "一层", "floor-2": "二层", "floor-3": "三层" };
 
@@ -165,19 +189,30 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
   const hasExplicitOpenings = Array.isArray(structure.np3d_openings);
   const savedOpenings = hasExplicitOpenings ? structure.np3d_openings : null;
   const savedFreeWalls = Array.isArray(structure.np3d_walls) ? structure.np3d_walls : [];
+  const savedRoomStyles =
+    structure.np3d_room_styles && typeof structure.np3d_room_styles === "object"
+      ? structure.np3d_room_styles
+      : {};
 
   const floors = floorIds.map((fId, fIdx) => {
     const floorRawRooms = rawRooms.filter((r) => (r.floor_id || "floor-1") === fId);
     const npRooms =
       floorRawRooms.length > 0
-        ? floorRawRooms.map((r) => ({
-            id: r.room_id,
-            name: r.name,
-            area_id: r.room_id,
-            points: (r.polygon || []).map((pt) => [Number(pt[0] || 0), Number(pt[1] || 0)]),
-            floor_material: resolveFloorMaterial(r.name),
-          }))
-        : [
+        ? floorRawRooms.map((r) => {
+            const rs = savedRoomStyles[r.room_id] || {};
+            return {
+              id: r.room_id,
+              name: r.name,
+              area_id: r.room_id,
+              points: (r.polygon || []).map((pt) => [Number(pt[0] || 0), Number(pt[1] || 0)]),
+              floor_material: rs.floor_material || resolveFloorMaterial(r.name),
+              ...(rs.wall_color ? { wall_color: rs.wall_color } : {}),
+              ...(Array.isArray(rs.wall_colors) ? { wall_colors: rs.wall_colors } : {}),
+              ...(Array.isArray(rs.wall_heights) ? { wall_heights: rs.wall_heights } : {}),
+            };
+          })
+        : rawRooms.length === 0 && floorIds.length === 1
+        ? [
             {
               id: "room-canvas-base",
               name: "待规划空间（点击右上角「空间布局」开始建图）",
@@ -190,7 +225,8 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
               ],
               floor_material: "oak",
             },
-          ];
+          ]
+        : [];
 
     let fMinX = Infinity;
     let fMinZ = Infinity;
@@ -283,18 +319,29 @@ export function floorplanToNeonBuilding(floorplan, typesById = {}) {
         : op
     );
 
+    const meta = savedFloorsMeta[fId] || {};
+    const elevation =
+      meta.elevation != null && Number.isFinite(Number(meta.elevation))
+        ? Number(meta.elevation)
+        : Number((fIdx * 2.85).toFixed(2));
+    const height =
+      meta.height != null && Number.isFinite(Number(meta.height)) && Number(meta.height) > 0
+        ? Number(meta.height)
+        : 2.8;
+
     return {
       id: fId,
-      name: floorIds.length > 1 ? floorNames[fId] || `${fIdx + 1}层` : floorplan?.name || "家庭空间平面图",
-      elevation: Number((fIdx * 2.85).toFixed(2)),
-      height: 2.8,
+      name: meta.name || (floorIds.length > 1 ? floorNames[fId] || `${fIdx + 1}层` : floorplan?.name || "家庭空间平面图"),
+      elevation,
+      height,
       cut_height: 1.25,
+      ...(meta.start_view ? { start_view: meta.start_view } : {}),
       rooms: npRooms,
       walls: fIdx === 0 ? savedFreeWalls : [],
       openings: floorOpenings,
       furniture: npFurniture,
       placements: npPlacements,
-      background: null,
+      background: meta.background || null,
     };
   });
 
@@ -491,6 +538,33 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
     }
   }
 
+  const np3dRoomStyles = {};
+  for (const fl of floors) {
+    for (const r of fl.rooms || []) {
+      if (!r?.id || r.id === "room-canvas-base") continue;
+      const entry = {};
+      if (r.wall_color) entry.wall_color = r.wall_color;
+      if (Array.isArray(r.wall_colors) && r.wall_colors.some(Boolean)) entry.wall_colors = r.wall_colors;
+      if (Array.isArray(r.wall_heights) && r.wall_heights.some((v) => v != null)) entry.wall_heights = r.wall_heights;
+      if (r.floor_material) entry.floor_material = r.floor_material;
+      if (Object.keys(entry).length > 0) np3dRoomStyles[r.id] = entry;
+    }
+  }
+
+  const np3dFloorOrder = floors.map((fl, idx) => fl.id || `floor-${idx + 1}`);
+  const np3dFloors = {};
+  floors.forEach((fl, idx) => {
+    const fId = fl.id || `floor-${idx + 1}`;
+    const entry = {
+      name: fl.name || `${idx + 1}层`,
+      elevation: Number(fl.elevation ?? Number((idx * 2.85).toFixed(2))),
+      height: Number(fl.height ?? 2.8),
+    };
+    if (fl.start_view) entry.start_view = fl.start_view;
+    if (fl.background) entry.background = fl.background;
+    np3dFloors[fId] = entry;
+  });
+
   const floorplanPayload = {
     floorplan_id: prevFloorplan?.floorplan_id,
     name: prevFloorplan?.name || floor.name || "家庭空间平面图",
@@ -502,6 +576,9 @@ export function diffNeonBuildingChanges(building, prevFloorplan, typesById = {})
       walls: derivedWalls.length > 0 ? derivedWalls : prevFloorplan?.structure?.walls || [],
       np3d_walls: floors.flatMap((fl) => fl.walls || []),
       np3d_openings: floors.flatMap((fl) => fl.openings || []),
+      np3d_room_styles: np3dRoomStyles,
+      np3d_floor_order: np3dFloorOrder,
+      np3d_floors: np3dFloors,
     },
     rooms,
     furniture: updatedExistingFurniture,

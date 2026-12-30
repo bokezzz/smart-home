@@ -29,6 +29,7 @@ export function InventoryModal({
   open,
   rooms,
   types,
+  initialItems = [],
   devicesById = {},
   onSendCommand,
   onLocateIn3D,
@@ -37,6 +38,7 @@ export function InventoryModal({
   showToast,
 }) {
   const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState("cards"); // cards | table
   const [expandedChartId, setExpandedChartId] = useState(null);
   const [roomId, setRoomId] = useState("");
@@ -54,18 +56,28 @@ export function InventoryModal({
 
   const availableTypes = types && types.length > 0 ? types : FALLBACK_FURNITURE_TYPES;
 
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const res = await apiClient.listFurniture({ room_id: roomId, category, q });
       if (res.code === 0) setItems(res.data || []);
     } catch {
       showToast?.("拉取物品清单失败");
+    } finally {
+      if (!silent) setLoading(false);
     }
   }, [roomId, category, q, showToast]);
 
   useEffect(() => {
-    if (open) loadList();
-  }, [open, loadList]);
+    if (!open) return;
+    const hasFilter = Boolean(roomId || category || q);
+    if (!hasFilter && items.length === 0 && initialItems.length > 0) {
+      setItems(initialItems);
+      loadList({ silent: true });
+      return;
+    }
+    loadList({ silent: hasFilter && items.length > 0 ? false : items.length > 0 });
+  }, [open, roomId, category, q, initialItems, loadList]);
 
   useEffect(() => {
     if (!newTypeId && availableTypes.length > 0) {
@@ -185,7 +197,9 @@ export function InventoryModal({
         <div className="panel-header" style={{ flexWrap: "wrap" }}>
           <div>
             <h2 className="panel-title">
-              F1 家居物品与电器资产管理（共 {items.length} 件 · 智能设备 {smartCount} 台）
+              {loading && items.length === 0
+                ? "F1 家居物品与电器资产管理（加载中...）"
+                : `F1 家居物品与电器资产管理（共 ${items.length} 件 · 智能设备 ${smartCount} 台）`}
             </h2>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -451,7 +465,7 @@ export function InventoryModal({
               })}
               {items.length === 0 && (
                 <div style={{ gridColumn: "1 / -1", textAlign: "center", color: "var(--glass-text-muted)", padding: 28 }}>
-                  暂无匹配的家具或电器记录
+                  {loading ? "正在加载物品清单..." : "暂无匹配的家具或电器记录"}
                 </div>
               )}
             </div>
@@ -551,6 +565,13 @@ export function InventoryModal({
                     </tr>
                   );
                 })}
+                {items.length === 0 && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: "center", color: "var(--glass-text-muted)", padding: 24 }}>
+                      {loading ? "正在加载物品清单..." : "暂无匹配的家具或电器记录"}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

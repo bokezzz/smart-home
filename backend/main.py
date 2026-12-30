@@ -148,7 +148,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     if settings.device_adapter == "http_simulator":
         with suppress(Exception):
-            await gateway.sync_all_devices(device_repo.list_devices())
+            await gateway.sync_all_devices(device_repo.list_devices(), replace=True)
             room_ids = [str(r["room_id"]) for r in app.state.floorplan_repo.list_rooms() if r.get("room_id")]
             await gateway.sync_rooms(room_ids)
 

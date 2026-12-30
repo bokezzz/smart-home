@@ -153,3 +153,133 @@ test("双层别墅保存：保留二层门窗且二层家具归属二层房间�
   const f2Bed = diff.floorplanPayload.furniture.find((item) => item.furniture_id === "f2-bed");
   assert.equal(f2Bed.room_id, "r2", "二层家具必须保持归属二层房间 r2，不可被一层 r1 抢走");
 });
+
+test("房间墙面配色、墙高与地面材质支持完整保存并还原", () => {
+  const prev = {
+    floorplan_id: "fp-style-test",
+    name: "墙面样式测试",
+    rooms: [
+      { room_id: "r1", floor_id: "floor-1", name: "客厅", area: 24, polygon: [[0, 0], [6, 0], [6, 4], [0, 4]] },
+    ],
+    furniture: [],
+  };
+  const building = {
+    floors: [
+      {
+        id: "floor-1",
+        name: "一层",
+        rooms: [
+          {
+            id: "r1",
+            name: "客厅",
+            points: [[0, 0], [6, 0], [6, 4], [0, 4]],
+            floor_material: "tile",
+            wall_color: "#c8d0c4",
+            wall_colors: [null, "#d8c7b2", null, null],
+            wall_heights: [null, 0, 1.5, null],
+          },
+        ],
+        walls: [],
+        openings: [],
+        furniture: [],
+        placements: [],
+      },
+    ],
+  };
+  const diff = diffNeonBuildingChanges(building, prev);
+  const savedStyle = diff.floorplanPayload.structure.np3d_room_styles.r1;
+  assert.equal(savedStyle.wall_color, "#c8d0c4");
+  assert.deepEqual(savedStyle.wall_colors, [null, "#d8c7b2", null, null]);
+  assert.deepEqual(savedStyle.wall_heights, [null, 0, 1.5, null]);
+  assert.equal(savedStyle.floor_material, "tile");
+
+  const restored = floorplanToNeonBuilding(diff.floorplanPayload);
+  const restoredRoom = restored.building.floors[0].rooms[0];
+  assert.equal(restoredRoom.wall_color, "#c8d0c4");
+  assert.deepEqual(restoredRoom.wall_colors, [null, "#d8c7b2", null, null]);
+  assert.deepEqual(restoredRoom.wall_heights, [null, 0, 1.5, null]);
+  assert.equal(restoredRoom.floor_material, "tile");
+});
+
+test("楼层顺序、名称/标高/层高、默认视角、底图元数据及新增空白楼层支持完整往返持久化", () => {
+  const prev = {
+    floorplan_id: "fp-villa-meta",
+    name: "双层元数据测试",
+    structure: { unit: "m", width: 16, depth: 10 },
+    rooms: [
+      { room_id: "r1", floor_id: "floor-1", name: "一层客厅", area: 48, polygon: [[0, 0], [8, 0], [8, 6], [0, 6]] },
+      { room_id: "r2", floor_id: "floor-2", name: "二层主卧", area: 48, polygon: [[0, 0], [8, 0], [8, 6], [0, 6]] },
+    ],
+    furniture: [],
+  };
+  const viewF2 = { theta: 0.4, phi: 0.9, radius: 14.2, target: { x: 4, y: 0.5, z: 3 } };
+  const bgF1 = { image_id: "img_demo_1", x: -0.5, z: -0.2, width: 12.5, opacity: 0.45, rotation: 90 };
+  const building = {
+    floors: [
+      {
+        id: "floor-2",
+        name: "主卧层",
+        elevation: 0,
+        height: 3.1,
+        start_view: viewF2,
+        rooms: [{ id: "r2", name: "二层主卧", points: [[0, 0], [8, 0], [8, 6], [0, 6]] }],
+        walls: [],
+        openings: [],
+        furniture: [],
+        placements: [],
+        background: null,
+      },
+      {
+        id: "floor-1",
+        name: "会客层",
+        elevation: 3.1,
+        height: 2.9,
+        rooms: [{ id: "r1", name: "一层客厅", points: [[0, 0], [8, 0], [8, 6], [0, 6]] }],
+        walls: [],
+        openings: [],
+        furniture: [],
+        placements: [],
+        background: bgF1,
+      },
+      {
+        id: "floor-3",
+        name: "阁楼层",
+        elevation: 6.0,
+        height: 2.4,
+        rooms: [],
+        walls: [],
+        openings: [],
+        furniture: [],
+        placements: [],
+        background: null,
+      },
+    ],
+  };
+
+  const diff = diffNeonBuildingChanges(building, prev);
+  assert.deepEqual(diff.floorplanPayload.structure.np3d_floor_order, ["floor-2", "floor-1", "floor-3"]);
+  assert.equal(diff.floorplanPayload.structure.np3d_floors["floor-2"].name, "主卧层");
+  assert.equal(diff.floorplanPayload.structure.np3d_floors["floor-2"].elevation, 0);
+  assert.equal(diff.floorplanPayload.structure.np3d_floors["floor-2"].height, 3.1);
+  assert.deepEqual(diff.floorplanPayload.structure.np3d_floors["floor-2"].start_view, viewF2);
+  assert.deepEqual(diff.floorplanPayload.structure.np3d_floors["floor-1"].background, bgF1);
+  assert.equal(diff.floorplanPayload.structure.np3d_floors["floor-3"].name, "阁楼层");
+
+  const restored = floorplanToNeonBuilding(diff.floorplanPayload);
+  const rFloors = restored.building.floors;
+  assert.equal(rFloors.length, 3);
+  assert.deepEqual(rFloors.map((fl) => fl.id), ["floor-2", "floor-1", "floor-3"]);
+  assert.equal(rFloors[0].name, "主卧层");
+  assert.equal(rFloors[0].elevation, 0);
+  assert.equal(rFloors[0].height, 3.1);
+  assert.deepEqual(rFloors[0].start_view, viewF2);
+  assert.equal(rFloors[1].name, "会客层");
+  assert.equal(rFloors[1].elevation, 3.1);
+  assert.equal(rFloors[1].height, 2.9);
+  assert.deepEqual(rFloors[1].background, bgF1);
+  assert.equal(rFloors[2].id, "floor-3");
+  assert.equal(rFloors[2].name, "阁楼层");
+  assert.equal(rFloors[2].elevation, 6.0);
+  assert.equal(rFloors[2].height, 2.4);
+  assert.deepEqual(rFloors[2].rooms, [], "新增空白楼层不应被注入占位房间 room-canvas-base");
+});

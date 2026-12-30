@@ -500,3 +500,69 @@ def test_three_backend_house_presets_switch_and_control(monkeypatch: Any) -> Non
         assert len(sw120["data"]["floorplan"]["rooms"]) == 5
 
 
+def test_sim_devices_sync_replace_cleans_unregistered_defaults() -> None:
+    from simulator.main import app as sim_app, bootstrap_devices, device_engine as sim_device_engine
+
+    bootstrap_devices()
+    assert sim_device_engine.has_device("dev-light-living")
+
+    async def _run() -> None:
+        transport = httpx.ASGITransport(app=sim_app)
+        async with httpx.AsyncClient(base_url="http://sim-test", transport=transport) as client:
+            # replace=True 仅保留本次同步的设备，清理旧的预注册默认设备
+            r_replace = await client.post(
+                "/sim/devices/sync",
+                json={
+                    "devices": [
+                        {"device_id": "v320-dev-ac-f1", "type_id": "ac_wall", "room_id": "v320-f1-living", "rated_power_w": 1800, "state": {"power": False}},
+                    ],
+                    "replace": True,
+                },
+            )
+            assert r_replace.status_code == 200
+            data = r_replace.json()
+            assert data["synced"] == ["v320-dev-ac-f1"]
+            assert "dev-light-living" in data["removed"]
+            assert sim_device_engine.has_device("v320-dev-ac-f1")
+            assert not sim_device_engine.has_device("dev-light-living")
+
+            # replace=False（默认）增量同步，不清理已有设备
+            r_inc = await client.post(
+                "/sim/devices/sync",
+                json={
+                    "devices": [
+                        {"device_id": "v320-dev-l-f1liv", "type_id": "light_ceiling", "room_id": "v320-f1-living", "rated_power_w": 36, "state": {"power": False}},
+                    ],
+                },
+            )
+            assert r_inc.status_code == 200
+            assert r_inc.json()["removed"] == []
+            assert sim_device_engine.has_device("v320-dev-ac-f1")
+            assert sim_device_engine.has_device("v320-dev-l-f1liv")
+
+    asyncio.run(_run())
+
+
+def test_manual_ac_power_triggers_manual_override(monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:")
+    monkeypatch.setattr(settings, "seed_mode", "demo")
+    with TestClient(app) as client:
+        headers = _login_headers(client)
+
+        resp = client.post(
+            "/api/devices/dev-ac-living/commands",
+            headers=headers,
+            json={"deviceId": "dev-ac-living", "capability": "power", "value": True, "requestId": "ac-pwr-ovr-1"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["code"] == 0
+        assert body["data"]["state"]["power"] is True
+        assert body["data"]["manual_override_until"] is not None
+
+        status_resp = client.get("/api/adaptive/status", headers=headers)
+        assert status_resp.status_code == 200
+        overrides = status_resp.json()["data"]["manual_overrides"]
+        assert "room-living" in overrides
+
+

@@ -351,6 +351,7 @@ const CEILING_GAP = 0.005;
 /** Height of the bottom of a pack item, a wall light or an LED strip above the floor (0 for other built-in furniture). */
 export function mountBase(floor: Floor, f: Pick<Furniture, "type" | "x" | "z" | "h"> & { mount_y?: number | null; variant?: string | null }): number {
   const item = packItem(f.type);
+  if (f.type === "lamp_ceiling") return Math.max(0, floor.height - spotDepth(f.type, f.h));
   if (f.mount_y != null) return f.mount_y;
   // an access point under the ceiling, a slim water heater on the wall (drawn from 0 and lifted by this)
   const tech = techBase(f, floor.height);

@@ -10,6 +10,13 @@ const SEASON_LABELS = {
   autumn: "秋季",
 };
 
+function formatLocalTime(isoRaw) {
+  if (!isoRaw) return "--:--";
+  const dt = new Date(isoRaw);
+  if (Number.isNaN(dt.getTime())) return String(isoRaw).slice(11, 16) || "--:--";
+  return dt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 export function AdaptivePanel({ envData, adaptiveStatus, roomsById = {}, onReleaseOverride }) {
   const roomsEnv = envData?.rooms || [];
   const overrides = adaptiveStatus?.manual_overrides || {};
@@ -22,6 +29,29 @@ export function AdaptivePanel({ envData, adaptiveStatus, roomsById = {}, onRelea
         <h3 className="panel-title">环境与自动调节</h3>
         <span className="chip">{seasonLabel}</span>
       </div>
+
+      {overrideEntries.length > 0 && (
+        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+          {overrideEntries.map(([roomId, info]) => {
+            const untilRaw = typeof info === "object" && info !== null ? info.until : info;
+            const untilText = formatLocalTime(untilRaw);
+            const roomName = roomsById[roomId]?.name || roomId;
+            return (
+              <div
+                key={roomId}
+                className="override-alert-row"
+              >
+                <span>
+                  {roomName} 手动接管至 <strong className="tabular">{untilText}</strong>
+                </span>
+                <button className="pill-btn" onClick={() => onReleaseOverride?.(roomId)}>
+                  恢复自动
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {roomsEnv.length === 0 ? (
         <p className="brand-sub" style={{ marginTop: 6 }}>
@@ -37,30 +67,6 @@ export function AdaptivePanel({ envData, adaptiveStatus, roomsById = {}, onRelea
               </span>
             </div>
           ))}
-        </div>
-      )}
-
-      {overrideEntries.length > 0 && (
-        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          {overrideEntries.map(([roomId, info]) => {
-            const untilRaw = typeof info === "object" && info !== null ? info.until : info;
-            const untilText = untilRaw ? String(untilRaw).slice(11, 16) : "--:--";
-            const roomName = roomsById[roomId]?.name || roomId;
-            return (
-              <div
-                key={roomId}
-                className="param-item"
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}
-              >
-                <span>
-                  {roomName} 手动接管至 <strong className="tabular">{untilText}</strong>
-                </span>
-                <button className="pill-btn" onClick={() => onReleaseOverride?.(roomId)}>
-                  恢复自动
-                </button>
-              </div>
-            );
-          })}
         </div>
       )}
     </div>

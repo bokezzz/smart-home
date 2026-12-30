@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 _MANUAL_OVERRIDE_CAPS = frozenset({"target_temp", "mode", "fan_speed", "swing"})
 _LIGHT_PREFIXES = ("light", "lamp", "bulb")
+_AC_PREFIXES = ("ac", "air")
 
 
 def to_capabilities(raw: Any) -> list[CapabilityMeta]:
@@ -73,6 +74,8 @@ class DeviceExecutionService:
             return True
         type_id = str(device.get("type_id") or "").lower()
         if type_id.startswith(_LIGHT_PREFIXES) and cmd.capability in {"power", "brightness", "color_temp"}:
+            return True
+        if type_id.startswith(_AC_PREFIXES) and cmd.capability == "power":
             return True
         return False
 
@@ -273,6 +276,10 @@ class DeviceExecutionService:
             if reserved:
                 self._pending_startups.pop(cmd.deviceId, None)
 
+        manual_override_until = result.manual_override_until
+        if manual_override_until is None and on_manual is not None and room_id:
+            manual_override_until = on_manual(room_id)
+
         if updated is not None and self.ws_manager is not None:
             await self.ws_manager.broadcast(
                 "device_state_updated",
@@ -282,6 +289,14 @@ class DeviceExecutionService:
                     "current_power_w": updated["current_power_w"],
                     "state": updated["state"],
                     "updated_at": updated["updated_at"],
+                },
+            )
+        if manual_override_until is not None and self.ws_manager is not None:
+            await self.ws_manager.broadcast(
+                "adaptive_override_changed",
+                {
+                    "room_id": room_id,
+                    "until": manual_override_until.isoformat(),
                 },
             )
 
@@ -295,7 +310,7 @@ class DeviceExecutionService:
             "state": updated["state"] if updated else state_patch,
             "current_power_w": updated["current_power_w"] if updated else float(state_patch.get("power_w", 0.0) or 0.0),
             "manual_override_until": (
-                result.manual_override_until.isoformat() if result.manual_override_until else None
+                manual_override_until.isoformat() if manual_override_until else None
             ),
             "suggested_delay_ms": None,
             "error": None,

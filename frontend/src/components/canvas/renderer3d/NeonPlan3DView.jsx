@@ -54,6 +54,8 @@ export const NeonPlan3DView = forwardRef(function NeonPlan3DView(
   const [ready, setReady] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [viewMode, setViewMode] = useState("view");
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themeWrapRef = useRef(null);
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("neonplan3d.theme") || "cardboard";
@@ -61,6 +63,24 @@ export const NeonPlan3DView = forwardRef(function NeonPlan3DView(
       return "cardboard";
     }
   });
+
+  useEffect(() => {
+    if (!themeMenuOpen) return undefined;
+    const onDocDown = (e) => {
+      if (themeWrapRef.current && !themeWrapRef.current.contains(e.target)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setThemeMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [themeMenuOpen]);
 
   snapshotRef.current = { floorplan, housePresets, devicesById, typesById, envData };
   callbacksRef.current = { onSaveFloorplan, onSendCommand, onSelectFurnitureById, onSwitchPreset, onModeChange, showToast };
@@ -274,6 +294,7 @@ export const NeonPlan3DView = forwardRef(function NeonPlan3DView(
 
   const handleSwitchTheme = (nextTheme) => {
     setTheme(nextTheme);
+    setThemeMenuOpen(false);
     try {
       localStorage.setItem("neonplan3d.theme", nextTheme);
       localStorage.setItem("neonplan3d.editor_style", nextTheme);
@@ -307,24 +328,45 @@ export const NeonPlan3DView = forwardRef(function NeonPlan3DView(
       )}
       <div ref={hostWrapRef} className="np3d-mount" />
 
-      {/* 左下悬浮：仅在全屋控家模式显示 3D 视觉主题切换胶囊，避免在空间布局模式下遮挡编辑器提示 */}
+      {/* 左下悬浮：仅在全屋控家模式显示紧凑 3D 风格弹出菜单，避免窄屏与底部 Dock 重叠 */}
       {viewMode === "view" && (
-        <div className="np3d-theme-pill sh-float-pill">
-        <span className="param-label" style={{ fontSize: 11 }}>
-          风格
-        </span>
-        {NP3D_THEMES.map((t) => (
+        <div className="np3d-theme-wrap" ref={themeWrapRef}>
+          {themeMenuOpen && (
+            <div className="np3d-theme-menu" role="listbox" aria-label="选择 3D 视觉风格">
+              {NP3D_THEMES.map((t) => {
+                const selected = theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    className={`np3d-theme-option ${selected ? "selected" : ""}`}
+                    onClick={() => handleSwitchTheme(t.id)}
+                  >
+                    <span>{t.label}</span>
+                    {selected && <span style={{ fontSize: 11 }}>✓</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <button
-            key={t.id}
             type="button"
-            className={`pill-btn ${theme === t.id ? "active" : ""}`}
-            style={{ padding: "3px 9px", fontSize: 11 }}
-            onClick={() => handleSwitchTheme(t.id)}
+            className="sh-float-pill np3d-theme-trigger"
+            aria-expanded={themeMenuOpen}
+            aria-haspopup="listbox"
+            onClick={() => setThemeMenuOpen((v) => !v)}
           >
-            {t.label}
+            <span className="param-label" style={{ fontSize: 11 }}>
+              风格
+            </span>
+            <strong style={{ fontSize: 12, fontWeight: 600 }}>
+              {NP3D_THEMES.find((t) => t.id === theme)?.label || theme}
+            </strong>
+            <span className={`np3d-theme-caret ${themeMenuOpen ? "open" : ""}`}>▴</span>
           </button>
-        ))}
-      </div>
+        </div>
       )}
     </div>
   );
